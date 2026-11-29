@@ -24,15 +24,17 @@ agyis doctor                                   # Audit 3-tier runtime matrix, ho
 agyis status                                   # Print harness health, active hooks, horizon & telemetry
 agyis clean                                    # Clean stale checkpoints, dead worktrees & scratchpads
 
-# ◆ Skills, Rules, Subagents & Cockpit Routing
+# ◆ Skills, Rules, Role Playbooks & Cockpit Routing
 agyis skills                                   # List installed modular skills & stack triggers
-agyis rules --lint                             # Lint workspace skills and personas for rule echoes
-agyis agents                                   # List registered specialist subagents & bundles
-agyis agents validate --json                   # Validate <=20 tool ceiling and canonical v2.34+ tools
+agyis rules --lint                             # Lint workspace skills and rules for echoes
+agyis agents                                   # List 9 1x-quota role playbooks (0 custom .md agents)
+agyis agents prompt <role>                     # Print [AGYIS-ROLE: <role>] Turn-0 prompt for built-in self/research
 agyis subagents --liveness                     # Inspect active subagents & heartbeat liveness
 agyis cockpit status                           # Print flight deck status, runway tokens & git state
 agyis router <workflow>                        # Display dynamic subagent router briefing & payload
 agyis checkpoint status                        # Check pre-compaction state capture & horizon status
+agyis crosstalk status                         # Check inbound crosstalk baton, active hops & surface
+agyis crosstalk list                           # List Desktop & CLI peer conversations across projects
 
 # ◆ Remote Operations & Empirical Telemetry
 agyis remote exec <target> "<cmd>"             # Multiplexed SSH with login-shell promotion
