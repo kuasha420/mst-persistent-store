@@ -1,6 +1,5 @@
 import { IAnyModelType, Instance, onSnapshot, SnapshotIn } from 'mobx-state-tree';
-import React, { createContext, PropsWithChildren, useContext } from 'react';
-import useAsyncEffect from 'use-async-effect';
+import { createContext, type PropsWithChildren, useContext, useEffect } from 'react';
 import hydrateStore from './hydration/hydrate-store';
 import { PartialDeep } from './types/partial-deep';
 import createLogger from './utils/create-logger';
@@ -100,13 +99,15 @@ const createPersistentStore = <T extends IAnyModelType>(
   const PersistentStoreContext = createContext<Instance<T> | null>(null);
   const mstStore: Instance<T> = store.create(initStore);
 
-  const PersistentStoreProvider: React.FC<PropsWithChildren<object>> = ({ children }) => {
-    // Effects will only run on client side.
-    useAsyncEffect(
-      async (isMounted) => {
+  const PersistentStoreProvider = ({ children }: PropsWithChildren<object>) => {
+    useEffect(() => {
+      let disposed = false;
+      let disposeSnapshotListener: (() => void) | undefined;
+
+      const hydrateAndSubscribe = async () => {
         const data = await storage.getItem(storageKey) as SnapshotIn<T>;
 
-        if (data && isMounted()) {
+        if (data && !disposed) {
           try {
             logger('Hydrating Store from Storage');
             const fullHydration = hydrateStore(
@@ -127,18 +128,24 @@ const createPersistentStore = <T extends IAnyModelType>(
           }
         }
 
-        if (isMounted()) {
+        if (!disposed) {
           onHydrate?.(mstStore);
         }
 
-        if (devtool) {
+        if (devtool && !disposed) {
           try {
             logger('Dev env detected, trying to enable mobx-devtools-mst');
             const { default: makeInspectable } = await import('mobx-devtools-mst');
-            makeInspectable(mstStore);
+            if (!disposed) {
+              makeInspectable(mstStore);
+            }
           } catch (error) {
             console.error(error);
           }
+        }
+
+        if (disposed) {
+          return;
         }
 
         const saveSnapshot = debounce((snapshot) => {
@@ -147,20 +154,20 @@ const createPersistentStore = <T extends IAnyModelType>(
           storage.setItem(storageKey, snapshot);
         }, writeDelay);
 
-        return onSnapshot(mstStore, (snapshot) => {
+        disposeSnapshotListener = onSnapshot(mstStore, (snapshot) => {
           logger('New Snapshot Available');
           saveSnapshot(snapshot);
         });
-      },
-      (disposer) => {
+      };
+
+      void hydrateAndSubscribe();
+
+      return () => {
+        disposed = true;
         logger('PersistentStoreProvider is getting unmounted.');
-        // disposer can be undefined in some cases, such as-
-        // Component getting unmounted before the async effect
-        // has finished running, or, it has thrown.
-        disposer?.();
-      },
-      []
-    );
+        disposeSnapshotListener?.();
+      };
+    }, []);
 
     return (
       <PersistentStoreContext.Provider value={mstStore}>{children}</PersistentStoreContext.Provider>

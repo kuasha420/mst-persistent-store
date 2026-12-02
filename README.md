@@ -28,11 +28,11 @@ A factory to easily create Persistent Mobx State Tree Store Provider and consume
 
 ### For React
 
-`yarn add mobx-state-tree localforage`
+`yarn add react@^19 mobx-state-tree localforage`
 
 ### For React Native
 
-`yarn add mobx-state-tree @react-native-async-storage/async-storage`
+`yarn add react@^19 mobx-state-tree @react-native-async-storage/async-storage`
 
 ## Usage
 

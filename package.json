@@ -1,6 +1,6 @@
 {
   "name": "mst-persistent-store",
-  "version": "3.1.1",
+  "version": "3.2.0",
   "description": "Mobx State Tree Persistant Store Provider Component and Consumer Hook writen in TypeScript",
   "type": "module",
   "main": "./dist/module/index.js",
@@ -30,7 +30,7 @@
     "@react-native-async-storage/async-storage": ">=1.20",
     "localforage": ">=1.10",
     "mobx-state-tree": ">=5",
-    "react": ">=18.2"
+    "react": ">=18.2 <20"
   },
   "peerDependenciesMeta": {
     "@react-native-async-storage/async-storage": {
@@ -50,15 +50,20 @@
     "@babel/plugin-proposal-private-property-in-object": "7.21.11",
     "@eslint/js": "^9.11.1",
     "@react-native-async-storage/async-storage": "2.0.0",
+    "@testing-library/dom": "^10.4.1",
+    "@testing-library/react": "^16.3.0",
     "@types/node": "22.7.5",
-    "@types/react": "18.3.11",
+    "@types/react": "^19.2.14",
+    "@types/react-dom": "^19.2.3",
     "eslint": "^9.11.1",
-    "eslint-plugin-react-hooks": "^5.1.0-rc.0",
+    "eslint-plugin-react-hooks": "^7.0.1",
+    "jsdom": "^26.1.0",
     "localforage": "1.10.0",
     "mobx": "6.13.3",
     "mobx-state-tree": "6.0.1",
     "prettier": "3.3.3",
-    "react": "18.3.1",
+    "react": "^19.2.4",
+    "react-dom": "^19.2.4",
     "react-native-builder-bob": "^0.40.13",
     "typescript": "5.9.2",
     "typescript-eslint": "^8.7.0",
@@ -66,8 +71,7 @@
   },
   "dependencies": {
     "@hyperjump/json-pointer": "1.1.0",
-    "mobx-devtools-mst": "0.9.30",
-    "use-async-effect": "2.2.7"
+    "mobx-devtools-mst": "0.9.30"
   },
   "exports": {
     ".": {
@@ -104,5 +108,6 @@
   "eslintIgnore": [
     "node_modules/",
     "dist/"
-  ]
+  ],
+  "packageManager": "yarn@1.22.22+sha512.a6b2f7906b721bba3d67d4aff083df04dad64c399707841b7acf00f6b133b7ac24255f2652fa22ae3534329dc6180534e98d17432037ff6fd140556e2bb3137e"
 }
