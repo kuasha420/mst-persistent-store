@@ -3,7 +3,7 @@
     "cli": {
       "createNextApp": "16.5.1",
       "createVite": "9.4.0",
-      "reactNativeCommunityCli": "latest",
+      "reactNativeCommunityCli": "21.1.2",
       "reactNativeVersion": "0.89.0",
       "createExpoApp": "5.0.0"
     },
