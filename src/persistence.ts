@@ -377,14 +377,25 @@ export const createPersistenceSession = <T extends IAnyModelType>(
       })();
     };
 
-    if (flushOnPageHide && typeof window !== 'undefined') {
-      window.addEventListener('pagehide', handlePageHide);
-      if (typeof document !== 'undefined') {
+    const canUseWindowEvents =
+      typeof window !== 'undefined' &&
+      typeof window.addEventListener === 'function' &&
+      typeof window.removeEventListener === 'function';
+    const canUseDocumentEvents =
+      typeof document !== 'undefined' &&
+      typeof document.addEventListener === 'function' &&
+      typeof document.removeEventListener === 'function';
+
+    if (flushOnPageHide) {
+      if (canUseWindowEvents) {
+        window.addEventListener('pagehide', handlePageHide);
+      }
+      if (canUseDocumentEvents) {
         document.addEventListener('visibilitychange', handleVisibilityChange);
       }
     }
 
-    if (syncTabs && typeof window !== 'undefined') {
+    if (syncTabs && canUseWindowEvents) {
       window.addEventListener('storage', handleStorageEvent);
     }
 
@@ -393,14 +404,16 @@ export const createPersistenceSession = <T extends IAnyModelType>(
       saveSnapshot.flush();
       disposeSnapshot();
 
-      if (flushOnPageHide && typeof window !== 'undefined') {
-        window.removeEventListener('pagehide', handlePageHide);
-        if (typeof document !== 'undefined') {
+      if (flushOnPageHide) {
+        if (canUseWindowEvents) {
+          window.removeEventListener('pagehide', handlePageHide);
+        }
+        if (canUseDocumentEvents) {
           document.removeEventListener('visibilitychange', handleVisibilityChange);
         }
       }
 
-      if (syncTabs && typeof window !== 'undefined') {
+      if (syncTabs && canUseWindowEvents) {
         window.removeEventListener('storage', handleStorageEvent);
       }
     };

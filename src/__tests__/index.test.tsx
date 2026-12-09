@@ -729,4 +729,52 @@ describe('createPersistentStore v4', () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(setItem).toHaveBeenCalledTimes(2);
   });
+
+  it('safely mounts, hydrates, and unmounts when window/document lack addEventListener (React Native)', async () => {
+    const { storage } = createMockStorage({ count: 7 });
+
+    const overrideProp = (target: object, key: string) => {
+      const hadOwn = Object.prototype.hasOwnProperty.call(target, key);
+      const origDesc = Object.getOwnPropertyDescriptor(target, key);
+      Object.defineProperty(target, key, {
+        value: undefined,
+        configurable: true,
+        writable: true,
+      });
+      return () => {
+        if (hadOwn && origDesc) {
+          Object.defineProperty(target, key, origDesc);
+        } else {
+          delete (target as Record<string, unknown>)[key];
+        }
+      };
+    };
+
+    const restores = [
+      overrideProp(window, 'addEventListener'),
+      overrideProp(window, 'removeEventListener'),
+      overrideProp(document, 'addEventListener'),
+      overrideProp(document, 'removeEventListener'),
+    ];
+
+    try {
+      const [PersistentStoreProvider, , control] = createPersistentStore(RootStore, {
+        storage,
+        init: initialSnapshot,
+        flushOnPageHide: true,
+        syncTabs: true,
+        devtool: false,
+        logging: false,
+      });
+
+      const { unmount } = render(<PersistentStoreProvider />);
+      await control.hydrationPromise;
+      expect(control.store.count).toBe(7);
+      expect(() => unmount()).not.toThrow();
+    } finally {
+      for (const restore of restores) {
+        restore();
+      }
+    }
+  });
 });
