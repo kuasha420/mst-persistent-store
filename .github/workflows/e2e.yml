@@ -1,0 +1,74 @@
+name: 5-Platform E2E Suite
+
+on:
+  pull_request:
+    branches:
+      - develop
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: Dependency channel
+        required: true
+        default: pinned
+        type: choice
+        options:
+          - pinned
+          - latest
+      target:
+        description: E2E target platform
+        required: true
+        default: all
+        type: choice
+        options:
+          - all
+          - nextjs
+          - vite-react
+          - react-native
+          - expo
+          - vue-mobx
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nextjs, vite-react, react-native, expo, vue-mobx]
+    if: >-
+      github.event_name != 'workflow_dispatch' ||
+      inputs.target == 'all' ||
+      inputs.target == matrix.target
+    env:
+      E2E_CHANNEL: >-
+        ${{ github.event_name == 'schedule' && 'latest' || (github.event_name == 'workflow_dispatch' && inputs.channel || 'pinned') }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'yarn'
+
+      - name: Install dependencies
+        run: yarn install --frozen-lockfile
+
+      - name: Build package
+        run: yarn prepare
+
+      - name: Install Playwright Chromium
+        if: matrix.target == 'nextjs' || matrix.target == 'vite-react' || matrix.target == 'vue-mobx'
+        run: |
+          PW_VER=$(node -p "require('./e2e/versions.json')[process.env.E2E_CHANNEL].deps.playwright")
+          npx --yes "playwright@${PW_VER}" install --with-deps chromium
+
+      - name: Run E2E (${{ matrix.target }} / ${{ env.E2E_CHANNEL }})
+        run: node e2e/run-e2e.mjs --target "${{ matrix.target }}" --channel "${{ env.E2E_CHANNEL }}"
