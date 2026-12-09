@@ -10,6 +10,7 @@
     "src",
     "!**/__tests__",
     "!**/*.test.*",
+    "!**/mobx-devtools-mst.d.ts",
     "package.json",
     "LICENSE",
     "README.md"

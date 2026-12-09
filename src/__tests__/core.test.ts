@@ -375,4 +375,78 @@ describe('mst-persistent-store/core', () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(core.store.count).toBe(77);
   });
+
+  it('waits for an in-flight setItem to settle before clearStorage() invokes removeItem', async () => {
+    let stored: unknown = null;
+    let resolveSetItem: (() => void) | null = null;
+    const events: string[] = [];
+
+    const storage: StorageOptions = {
+      getItem: vi.fn(async () => stored),
+      setItem: vi
+        .fn(async (_key: string, value: unknown) => {
+          stored = value;
+        })
+        .mockImplementationOnce(
+          (_key: string, value: unknown) =>
+            new Promise<void>((resolve) => {
+              events.push('setItem:start');
+              resolveSetItem = () => {
+                stored = value;
+                events.push('setItem:end');
+                resolve();
+              };
+            })
+        ),
+      removeItem: vi.fn(async () => {
+        events.push('removeItem');
+        stored = null;
+      }),
+    };
+
+    const core = createPersistentStoreCore(RootStore, {
+      storage,
+      storageKey: 'core-clear-race',
+      init: initialSnapshot,
+      writeDelay: 0,
+      devtool: false,
+      logging: false,
+    });
+
+    const dispose = await core.start();
+
+    core.store.setCount(42);
+    // Flush starts setItem synchronously via debounce.flush(), while setItem remains pending.
+    const flushPromise = core.flush();
+    expect(storage.setItem).toHaveBeenCalledTimes(1);
+    expect(events).toEqual(['setItem:start']);
+
+    let cleared = false;
+    const clearPromise = core.clearStorage().then(() => {
+      cleared = true;
+    });
+
+    // Give microtasks a chance to run; removeItem must not have fired yet.
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(storage.removeItem).not.toHaveBeenCalled();
+    expect(cleared).toBe(false);
+
+    // Settle the in-flight write; clearStorage should then removeItem and leave storage empty.
+    resolveSetItem!();
+    await Promise.all([flushPromise, clearPromise]);
+
+    expect(events).toEqual(['setItem:start', 'setItem:end', 'removeItem']);
+    expect(storage.removeItem).toHaveBeenCalledTimes(1);
+    expect(stored).toBeNull();
+
+    // Subsequent identical snapshot write must not be skipped after clearStorage() reset lastPersistedJson.
+    core.store.setCount(43);
+    core.store.setCount(42);
+    await core.flush();
+    expect(storage.setItem).toHaveBeenCalledTimes(2);
+    expect(stored).toEqual({ count: 42, ephemeral: 'init-ephemeral' });
+
+    dispose();
+  });
 });

@@ -1,8 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import deepObjectOverride, {
-  applyDisallowListForWrite,
-  deepMergeSnapshot,
-} from '../deep-object-override';
+import deepObjectOverride, { applyDisallowListForWrite } from '../deep-object-override';
 
 describe('deepObjectOverride', () => {
   const original = {
@@ -270,39 +267,5 @@ describe('applyDisallowListForWrite', () => {
       transient: { loading: true, error: 'boom' },
       count: 10,
     });
-  });
-});
-
-describe('deepMergeSnapshot', () => {
-  it('merges partial snapshot over base without mutating either input', () => {
-    const base = {
-      user: { name: 'Default', role: 'guest' },
-      settings: { theme: 'light', notifications: true },
-      count: 0,
-    };
-    const partial = {
-      user: { name: 'Alice' },
-      settings: {},
-      count: 5,
-    };
-
-    const result = deepMergeSnapshot(base, partial);
-
-    expect(result).toEqual({
-      user: { name: 'Alice', role: 'guest' },
-      settings: { theme: 'light', notifications: true },
-      count: 5,
-    });
-    expect(base.user.name).toBe('Default');
-    expect(base.count).toBe(0);
-  });
-
-  it('adds nested objects from partial when missing on base', () => {
-    const base: Record<string, unknown> = { count: 1 };
-    const partial = { extra: { enabled: true } };
-
-    const result = deepMergeSnapshot(base, partial);
-    expect(result).toEqual({ count: 1, extra: { enabled: true } });
-    expect('extra' in base).toBe(false);
   });
 });

@@ -29,7 +29,6 @@ export const [PersistentStoreProvider, usePersistentStore, storeControl] = creat
   {
     storage: createWebStorage('local'),
     storageKey: 'next-app-store',
-    // Optional: set skipHydration: true and call storeControl.rehydrate() in a client effect
     version: 1,
   }
 );
@@ -61,6 +60,8 @@ export function Providers({
   );
 }
 ```
+
+> **Note:** `initialSnapshot` and `skipHydration: true` + `storeControl.rehydrate()` are alternative patterns and should not be combined. `initialSnapshot` creates an isolated per-provider store instance, whereas `storeControl.*` (`store`, `rehydrate`, `useHydrationStatus`, `flush`, `clearStorage`) operates on the module-level singleton store.
 
 ## 2. Vite / React SPA (Multi-Tab Sync + Page-Hide Flush)
 

@@ -273,6 +273,7 @@ await storeControl.rehydrate();
 - **`'use client'` built in**: `mst-persistent-store` emits `'use client';` at line 1 of its ESM entry, so client components can import directly from `mst-persistent-store`.
 - **`initialSnapshot` for SSR isolation**: Passing `<PersistentStoreProvider initialSnapshot={serverSnapshot}>` creates an isolated MST store instance scoped to that provider rather than mutating the module-level `control.store` singleton.
 - **`skipHydration`**: Set `skipHydration: true` to skip automatic hydration on provider mount and trigger `control.rehydrate()` explicitly when ready (for example, inside a client effect or after authentication).
+- **Mutually exclusive patterns**: `initialSnapshot` creates an isolated per-provider store instance, whereas `control.*` (`store`, `rehydrate`, `useHydrationStatus`, `flush`, `clearStorage`) operates on the module-level singleton store — do not combine `initialSnapshot` with `skipHydration: true` + `control.rehydrate()`.
 
 ```tsx
 // app/providers.tsx

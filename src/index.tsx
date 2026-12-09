@@ -8,25 +8,20 @@ import {
   createStoreInstance,
   type PersistenceConfig,
 } from './persistence';
-import type {
-  CreatePersistentStoreOptions,
-  HydrationStatusSnapshot,
-  PersistentStoreControl,
-  PersistentStoreProviderProps,
-} from './types';
+import type { PersistentStoreControl, PersistentStoreProviderProps } from './react-types';
+import type { CreatePersistentStoreOptions, HydrationStatusSnapshot } from './types';
 import isDev from './utils/is-dev';
 
 export { createJsonStorage, createWebStorage, StorageParseError } from './storage/json-storage';
 export type { JsonStorageOptions, RawStringStorage, StorageOptions } from './storage/json-storage';
 export type { PartialDeep } from './types/partial-deep';
+export type { PersistentStoreControl, PersistentStoreProviderProps } from './react-types';
 export type {
   CreatePersistentStoreOptions,
   HydrationErrorContext,
   HydrationMeta,
   HydrationStatus,
   HydrationStatusSnapshot,
-  PersistentStoreControl,
-  PersistentStoreProviderProps,
 } from './types';
 
 /**

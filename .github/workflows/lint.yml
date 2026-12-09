@@ -7,7 +7,9 @@ on:
     paths:
       - '.github/workflows/lint.yml'
       - '**.js'
+      - '**.mjs'
       - '**.json'
+      - '**.md'
       - '**.ts'
       - '**.tsx'
   pull_request:
@@ -16,7 +18,9 @@ on:
     paths:
       - '.github/workflows/lint.yml'
       - '**.js'
+      - '**.mjs'
       - '**.json'
+      - '**.md'
       - '**.ts'
       - '**.tsx'
     types:
@@ -50,12 +54,12 @@ jobs:
           cache: 'yarn'
       - name: Install dependencies
         run: yarn install --frozen-lockfile
+      - name: Check formatting
+        run: yarn format:check
       - name: Use React ${{ matrix.react-version }} and MST ${{ matrix.mst-combo.mst }}
         run: yarn add --no-lockfile --ignore-scripts --dev react@${{ matrix.react-version }} react-dom@${{ matrix.react-version }} mobx-state-tree@${{ matrix.mst-combo.mst }} mobx@${{ matrix.mst-combo.mobx }}
       - name: Run ESLint
         run: yarn lint
-      - name: Check formatting
-        run: yarn format:check
       - name: Run TypeScript Compiler (TSC)
         run: yarn type-check
       - name: Run Tests

@@ -429,8 +429,13 @@ export const createPersistenceSession = <T extends IAnyModelType>(
   const clearStorage = async (): Promise<void> => {
     saveSnapshot.cancel();
     lastPersistedJson = null;
+    const pendingWrite = inFlightWrite;
+    if (pendingWrite) {
+      await pendingWrite.catch(() => undefined);
+    }
     try {
       await storage.removeItem(storageKey);
+      lastPersistedJson = null;
     } catch (error) {
       logger('Failed to clear storage', error);
     }
