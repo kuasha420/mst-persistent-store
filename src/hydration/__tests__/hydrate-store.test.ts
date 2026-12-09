@@ -1,1969 +1,469 @@
-import { applySnapshot, Instance, SnapshotIn, types } from 'mobx-state-tree';
-import { beforeEach, describe, expect, it } from 'vitest';
-import hydrateStore from '../hydrate-store';
+import { autorun } from 'mobx';
+import { getSnapshot, IAnyModelType, types } from 'mobx-state-tree';
+import { describe, expect, it } from 'vitest';
+import { hydrateStore } from '../hydrate-store';
 
-const addressModel = types.model('TestAddressModel', {
-  street: types.string,
-  city: types.string,
-  state: types.maybeNull(types.string),
-  zip: types.number,
-  country: types.string,
-});
+describe('hydrateStore', () => {
+  it('returns status "full" with empty recoveredPaths for a valid snapshot', () => {
+    const Store = types.model('Store', {
+      name: types.string,
+      count: types.number,
+      active: types.boolean,
+    });
 
-const profileModel = types.model('TestProfileModel', {
-  firstName: types.string,
-  lastName: types.string,
-});
+    const store = Store.create({ name: 'init', count: 0, active: false });
+    const result = hydrateStore(Store, store, { name: 'loaded', count: 42, active: true });
 
-const favoritesModel = types.model('TestFavoritesModel', {
-  slug: types.string,
-  postName: types.string,
-});
+    expect(result).toEqual({ status: 'full', recoveredPaths: [] });
+    expect(getSnapshot(store)).toEqual({ name: 'loaded', count: 42, active: true });
+  });
 
-const todoNodel = types.model('TestTodoModel', {
-  id: types.identifierNumber,
-  text: types.string,
-  done: types.boolean,
-});
+  it('rethrows when options.partialHydration is false', () => {
+    const Store = types.model('Store', {
+      name: types.string,
+      count: types.number,
+    });
 
-const testStoreModel = types.model('TestStore', {
-  // MST primitive types
-  name: types.string,
-  age: types.number,
-  level: types.integer,
-  weight: types.float,
-  balance: types.finite,
-  premium: types.boolean,
-  birthDate: types.Date,
-  // MST null and undefined types
-  testNull: types.null,
-  testUndefined: types.undefined,
-  // MST nullable types (Primitive)
-  title: types.maybeNull(types.string),
-  description: types.maybe(types.string),
-  // MST nullable types (Complex)
-  address: types.maybeNull(addressModel),
-  additionalAddresses: types.maybe(types.array(addressModel)),
-  // MST Complex types
-  profile: profileModel,
-  features: types.array(types.string),
-  favorites: types.array(favoritesModel),
-  todos: types.map(todoNodel),
-  // MST Utility types
-  team: types.union(types.literal('A'), types.literal('B')),
-});
+    const store = Store.create({ name: 'init', count: 0 });
+    expect(() =>
+      hydrateStore(Store, store, { name: 123, count: 'bad' }, { partialHydration: false })
+    ).toThrow(/mobx-state-tree/);
+    expect(getSnapshot(store)).toEqual({ name: 'init', count: 0 });
+  });
 
-type TestStoreModel = typeof testStoreModel;
-
-const initialTestDate = new Date(1990, 1, 1);
-const initialTestDateMS = initialTestDate.getTime();
-const snapshotTestDate = new Date(1995, 1, 1);
-const snapshotTestDateMS = snapshotTestDate.getTime();
-
-const testInitialState: SnapshotIn<TestStoreModel> = {
-  name: 'John Doe',
-  age: 30,
-  level: 100,
-  weight: 70.5,
-  balance: 1000.0,
-  premium: true,
-  birthDate: initialTestDateMS,
-  testNull: null,
-  title: 'Some title',
-  description: 'Some description',
-  profile: {
-    firstName: 'John',
-    lastName: 'Doe',
-  },
-  team: 'A',
-};
-
-const testSnapshot: SnapshotIn<TestStoreModel> = {
-  name: 'Jane Darlene',
-  age: 25,
-  level: 120,
-  weight: 65.5,
-  balance: 2000.0,
-  premium: false,
-  birthDate: snapshotTestDateMS,
-  testNull: null,
-  title: 'Some other title',
-  description: 'Some other description',
-  address: {
-    street: '123 Main St',
-    city: 'Anytown',
-    state: 'NY',
-    zip: 12345,
-    country: 'USA',
-  },
-  additionalAddresses: [
+  it.each([
     {
-      street: '456 Elm St',
-      city: 'Anytown',
-      state: 'NY',
-      zip: 12345,
-      country: 'USA',
+      label: 'string',
+      propType: types.string,
+      initial: 'init',
+      valid: 'ok',
+      invalid: 123,
     },
     {
-      street: '789 Oak St',
-      city: 'Anytown',
-      state: 'NY',
-      zip: 12345,
-      country: 'USA',
+      label: 'number',
+      propType: types.number,
+      initial: 1,
+      valid: 3.14,
+      invalid: 'nan',
     },
-  ],
-  profile: {
-    firstName: 'Jane',
-    lastName: 'Darlene',
-  },
-  features: ['One', 'Two', 'Three'],
-  favorites: [
-    { slug: 'first', postName: 'First post' },
-    { slug: 'second', postName: 'Second post' },
-  ],
-  todos: {
-    1: { id: 1, text: 'First todo', done: false },
-    2: { id: 2, text: 'Second todo', done: true },
-  },
-  team: 'B',
-};
+    {
+      label: 'integer',
+      propType: types.integer,
+      initial: 10,
+      valid: 20,
+      invalid: 3.5,
+    },
+    {
+      label: 'float',
+      propType: types.float,
+      initial: 1.5,
+      valid: 2.75,
+      invalid: 'nope',
+    },
+    {
+      label: 'finite',
+      propType: types.finite,
+      initial: 5,
+      valid: 99.5,
+      invalid: Infinity,
+    },
+    {
+      label: 'boolean',
+      propType: types.boolean,
+      initial: false,
+      valid: true,
+      invalid: 'true',
+    },
+    {
+      label: 'Date',
+      propType: types.Date,
+      initial: 1700000000000,
+      valid: 1710000000000,
+      invalid: 'not-a-date',
+    },
+    {
+      label: 'null',
+      propType: types.null,
+      initial: null,
+      valid: null,
+      invalid: 'not-null',
+    },
+    {
+      label: 'undefined',
+      propType: types.undefined,
+      initial: undefined,
+      valid: undefined,
+      invalid: null,
+    },
+    {
+      label: 'literal',
+      propType: types.literal('v4'),
+      initial: 'v4' as const,
+      valid: 'v4' as const,
+      invalid: 'v3',
+    },
+    {
+      label: 'enumeration',
+      propType: types.enumeration('Theme', ['light', 'dark']),
+      initial: 'light' as const,
+      valid: 'dark' as const,
+      invalid: 'sepia',
+    },
+  ])(
+    'recovers invalid $label while preserving sibling valid fields',
+    ({ propType, initial, valid, invalid }) => {
+      const Store = types.model('PrimitiveStore', {
+        target: propType,
+        sibling: types.string,
+      });
 
-const simpleSnapshotModifier = (
-  snapshot: SnapshotIn<TestStoreModel>,
-  key?: keyof SnapshotIn<TestStoreModel>,
-  value?: unknown
-) => {
-  const updatedSnapshot = structuredClone(snapshot);
+      const store = Store.create({ target: initial as never, sibling: 'init-sibling' });
 
-  if (!key) {
-    return updatedSnapshot;
-  }
+      // Valid snapshot succeeds
+      const fullRes = hydrateStore(Store, store, { target: valid, sibling: 'next-sibling' });
+      expect(fullRes).toEqual({ status: 'full', recoveredPaths: [] });
+      expect(getSnapshot(store)).toEqual({ target: valid, sibling: 'next-sibling' });
 
-  if (value === undefined) {
-    delete updatedSnapshot[key];
-    return updatedSnapshot;
-  }
+      // Reset and hydrate with invalid target
+      const store2 = Store.create({ target: initial as never, sibling: 'init-sibling' });
+      const partialRes = hydrateStore(Store, store2, {
+        target: invalid,
+        sibling: 'preserved-sibling',
+      });
+      expect(partialRes.status).toBe('partial');
+      expect(partialRes.recoveredPaths).toEqual(['/target']);
+      expect(getSnapshot(store2)).toEqual({ target: initial, sibling: 'preserved-sibling' });
+    }
+  );
 
-  return { ...updatedSnapshot, [key]: value };
-};
+  it('handles maybe and maybeNull types', () => {
+    const Store = types.model('MaybeStore', {
+      optUndef: types.maybe(types.string),
+      optNull: types.maybeNull(types.number),
+    });
 
-describe('hydrate store', () => {
-  let store: Instance<TestStoreModel>;
+    const store = Store.create({ optUndef: 'init', optNull: 10 });
+    const res = hydrateStore(Store, store, { optUndef: 999, optNull: 'bad' });
 
-  beforeEach(() => {
-    store = testStoreModel.create(testInitialState);
+    expect(res.status).toBe('partial');
+    expect(res.recoveredPaths).toEqual(['/optUndef', '/optNull']);
+    expect(getSnapshot(store)).toEqual({ optUndef: undefined, optNull: null });
   });
 
-  describe('should hydrate store', () => {
-    it('when data is correct', () => {
-      const snapshot = simpleSnapshotModifier(testSnapshot);
+  it('handles optional primitive, model, and factory defaults', () => {
+    const Sub = types.model('Sub', {
+      a: types.string,
+      b: types.number,
+    });
 
-      hydrateStore(testStoreModel, store, snapshot);
+    let factoryCalls = 0;
+    const Store = types.model('OptionalStore', {
+      label: types.optional(types.string, 'default-label'),
+      sub: types.optional(Sub, { a: 'def-a', b: 1 }),
+      fromFactory: types.optional(Sub, () => {
+        factoryCalls += 1;
+        return { a: `factory-${factoryCalls}`, b: 99 };
+      }),
+    });
 
-      expect(store.name).toBe(snapshot.name);
-      expect(store.age).toBe(snapshot.age);
-      expect(store.level).toBe(snapshot.level);
-      expect(store.weight).toBe(snapshot.weight);
-      expect(store.balance).toBe(snapshot.balance);
-      expect(store.premium).toBe(snapshot.premium);
-      expect(store.birthDate).toStrictEqual(snapshotTestDate);
-      expect(store.birthDate.getTime()).toBe(snapshotTestDateMS);
-      expect(store.testNull).toBeNull();
-      expect(store.testUndefined).toBeUndefined();
-      expect(store.title).toBe(snapshot.title);
-      expect(store.description).toBe(snapshot.description);
-      expect(store.address).not.toBeNull();
-      expect(snapshot.address?.street).toBe(snapshot.address?.street);
-      expect(snapshot.address?.city).toBe(snapshot.address?.city);
-      expect(snapshot.address?.state).toBe(snapshot.address?.state);
-      expect(snapshot.address?.zip).toBe(snapshot.address?.zip);
-      expect(snapshot.address?.country).toBe(snapshot.address?.country);
-      expect(store.additionalAddresses).not.toBeNull();
-      expect(store.additionalAddresses).toHaveLength(2);
-      expect(store.additionalAddresses).toStrictEqual(snapshot.additionalAddresses);
-      expect(store.profile.firstName).toBe(snapshot.profile.firstName);
-      expect(store.profile.lastName).toBe(snapshot.profile.lastName);
-      expect(store.features).toStrictEqual(snapshot.features);
-      expect(store.todos.toJSON()).toStrictEqual(snapshot.todos);
-      expect(store.team).toBe(snapshot.team);
+    const store = Store.create({});
+    const res = hydrateStore(Store, store, {
+      label: 42,
+      sub: { a: 'kept-a', b: 'bad-b' },
+      fromFactory: 'not-an-object',
+    });
+
+    expect(res.status).toBe('partial');
+    expect(res.recoveredPaths).toEqual(['/label', '/sub/b', '/fromFactory']);
+    expect(store.label).toBe('default-label');
+    expect(getSnapshot(store.sub)).toEqual({ a: 'kept-a', b: 1 });
+    expect(store.fromFactory.b).toBe(99);
+    expect(store.fromFactory.a).toMatch(/^factory-/);
+  });
+
+  it('recovers nested models while preserving valid sibling subtrees', () => {
+    const Profile = types.model('Profile', {
+      bio: types.string,
+      age: types.optional(types.number, 18),
+    });
+    const Store = types.model('NestedStore', {
+      user: types.model('User', {
+        name: types.string,
+        profile: Profile,
+      }),
+      theme: types.string,
+    });
+
+    const store = Store.create({
+      user: { name: 'Init', profile: { bio: 'Init bio', age: 20 } },
+      theme: 'light',
+    });
+
+    const res = hydrateStore(Store, store, {
+      user: {
+        name: 'Alice',
+        profile: { bio: 123, age: 'invalid' },
+      },
+      theme: 'dark',
+    });
+
+    expect(res.status).toBe('partial');
+    expect(res.recoveredPaths).toEqual(['/user/profile/bio', '/user/profile/age']);
+    expect(getSnapshot(store)).toEqual({
+      user: {
+        name: 'Alice',
+        profile: { bio: 'Init bio', age: 18 },
+      },
+      theme: 'dark',
     });
   });
 
-  describe('should partially hydrate store', () => {
-    // @link https://mobx-state-tree.js.org/overview/types#primitive-types
-    describe('for MST primitive types', () => {
-      describe('when a required field is missing or `undefined`', () => {
-        it('for a string', () => {
-          const snapshot = simpleSnapshotModifier(testSnapshot, 'name');
-
-          hydrateStore(testStoreModel, store, snapshot);
-
-          expect(store.name).toBe(testInitialState.name);
-          expect(store.age).toBe(snapshot.age);
-          expect(store.level).toBe(snapshot.level);
-          expect(store.weight).toBe(snapshot.weight);
-          expect(store.balance).toBe(snapshot.balance);
-          expect(store.premium).toBe(snapshot.premium);
-          expect(store.birthDate).toStrictEqual(snapshotTestDate);
-          expect(store.birthDate.getTime()).toBe(snapshotTestDateMS);
-          expect(store.testNull).toBeNull();
-          expect(store.testUndefined).toBeUndefined();
-          expect(store.title).toBe(snapshot.title);
-          expect(store.description).toBe(snapshot.description);
-          expect(store.address).not.toBeNull();
-          expect(snapshot.address?.street).toBe(snapshot.address?.street);
-          expect(snapshot.address?.city).toBe(snapshot.address?.city);
-          expect(snapshot.address?.state).toBe(snapshot.address?.state);
-          expect(snapshot.address?.zip).toBe(snapshot.address?.zip);
-          expect(snapshot.address?.country).toBe(snapshot.address?.country);
-          expect(store.additionalAddresses).not.toBeNull();
-          expect(store.additionalAddresses).toHaveLength(2);
-          expect(store.additionalAddresses).toStrictEqual(snapshot.additionalAddresses);
-          expect(store.profile.firstName).toBe(snapshot.profile.firstName);
-          expect(store.profile.lastName).toBe(snapshot.profile.lastName);
-          expect(store.features).toStrictEqual(snapshot.features);
-          expect(store.todos.toJSON()).toStrictEqual(snapshot.todos);
-          expect(store.team).toBe(snapshot.team);
-        });
-
-        it('for a number', () => {
-          const snapshot = simpleSnapshotModifier(testSnapshot, 'age');
-
-          hydrateStore(testStoreModel, store, snapshot);
-
-          expect(store.name).toBe(snapshot.name);
-          expect(store.age).toBe(testInitialState.age);
-          expect(store.level).toBe(snapshot.level);
-          expect(store.weight).toBe(snapshot.weight);
-          expect(store.balance).toBe(snapshot.balance);
-          expect(store.premium).toBe(snapshot.premium);
-          expect(store.birthDate).toStrictEqual(snapshotTestDate);
-          expect(store.birthDate.getTime()).toBe(snapshotTestDateMS);
-          expect(store.testNull).toBeNull();
-          expect(store.testUndefined).toBeUndefined();
-          expect(store.title).toBe(snapshot.title);
-          expect(store.description).toBe(snapshot.description);
-          expect(store.address).not.toBeNull();
-          expect(snapshot.address?.street).toBe(snapshot.address?.street);
-          expect(snapshot.address?.city).toBe(snapshot.address?.city);
-          expect(snapshot.address?.state).toBe(snapshot.address?.state);
-          expect(snapshot.address?.zip).toBe(snapshot.address?.zip);
-          expect(snapshot.address?.country).toBe(snapshot.address?.country);
-          expect(store.additionalAddresses).not.toBeNull();
-          expect(store.additionalAddresses).toHaveLength(2);
-          expect(store.additionalAddresses).toStrictEqual(snapshot.additionalAddresses);
-          expect(store.profile.firstName).toBe(snapshot.profile.firstName);
-          expect(store.profile.lastName).toBe(snapshot.profile.lastName);
-          expect(store.features).toStrictEqual(snapshot.features);
-          expect(store.todos.toJSON()).toStrictEqual(snapshot.todos);
-          expect(store.team).toBe(snapshot.team);
-        });
-
-        it('for an integer', () => {
-          const snapshot = simpleSnapshotModifier(testSnapshot, 'level');
-
-          hydrateStore(testStoreModel, store, snapshot);
-
-          expect(store.name).toBe(snapshot.name);
-          expect(store.age).toBe(snapshot.age);
-          expect(store.level).toBe(testInitialState.level);
-          expect(store.weight).toBe(snapshot.weight);
-          expect(store.balance).toBe(snapshot.balance);
-          expect(store.premium).toBe(snapshot.premium);
-          expect(store.birthDate).toStrictEqual(snapshotTestDate);
-          expect(store.birthDate.getTime()).toBe(snapshotTestDateMS);
-          expect(store.testNull).toBeNull();
-          expect(store.testUndefined).toBeUndefined();
-          expect(store.title).toBe(snapshot.title);
-          expect(store.description).toBe(snapshot.description);
-          expect(store.address).not.toBeNull();
-          expect(snapshot.address?.street).toBe(snapshot.address?.street);
-          expect(snapshot.address?.city).toBe(snapshot.address?.city);
-          expect(snapshot.address?.state).toBe(snapshot.address?.state);
-          expect(snapshot.address?.zip).toBe(snapshot.address?.zip);
-          expect(snapshot.address?.country).toBe(snapshot.address?.country);
-          expect(store.additionalAddresses).not.toBeNull();
-          expect(store.additionalAddresses).toHaveLength(2);
-          expect(store.additionalAddresses).toStrictEqual(snapshot.additionalAddresses);
-          expect(store.profile.firstName).toBe(snapshot.profile.firstName);
-          expect(store.profile.lastName).toBe(snapshot.profile.lastName);
-          expect(store.features).toStrictEqual(snapshot.features);
-          expect(store.todos.toJSON()).toStrictEqual(snapshot.todos);
-          expect(store.team).toBe(snapshot.team);
-        });
-
-        it('for a float', () => {
-          const snapshot = simpleSnapshotModifier(testSnapshot, 'weight');
-
-          hydrateStore(testStoreModel, store, snapshot);
-
-          expect(store.name).toBe(snapshot.name);
-          expect(store.age).toBe(snapshot.age);
-          expect(store.level).toBe(snapshot.level);
-          expect(store.weight).toBe(testInitialState.weight);
-          expect(store.balance).toBe(snapshot.balance);
-          expect(store.premium).toBe(snapshot.premium);
-          expect(store.birthDate).toStrictEqual(snapshotTestDate);
-          expect(store.birthDate.getTime()).toBe(snapshotTestDateMS);
-          expect(store.testNull).toBeNull();
-          expect(store.testUndefined).toBeUndefined();
-          expect(store.title).toBe(snapshot.title);
-          expect(store.description).toBe(snapshot.description);
-          expect(store.address).not.toBeNull();
-          expect(snapshot.address?.street).toBe(snapshot.address?.street);
-          expect(snapshot.address?.city).toBe(snapshot.address?.city);
-          expect(snapshot.address?.state).toBe(snapshot.address?.state);
-          expect(snapshot.address?.zip).toBe(snapshot.address?.zip);
-          expect(snapshot.address?.country).toBe(snapshot.address?.country);
-          expect(store.additionalAddresses).not.toBeNull();
-          expect(store.additionalAddresses).toHaveLength(2);
-          expect(store.additionalAddresses).toStrictEqual(snapshot.additionalAddresses);
-          expect(store.profile.firstName).toBe(snapshot.profile.firstName);
-          expect(store.profile.lastName).toBe(snapshot.profile.lastName);
-          expect(store.features).toStrictEqual(snapshot.features);
-          expect(store.todos.toJSON()).toStrictEqual(snapshot.todos);
-          expect(store.team).toBe(snapshot.team);
-        });
-
-        it('for a finite', () => {
-          const snapshot = simpleSnapshotModifier(testSnapshot, 'balance');
-
-          hydrateStore(testStoreModel, store, snapshot);
-
-          expect(store.name).toBe(snapshot.name);
-          expect(store.age).toBe(snapshot.age);
-          expect(store.level).toBe(snapshot.level);
-          expect(store.weight).toBe(snapshot.weight);
-          expect(store.balance).toBe(testInitialState.balance);
-          expect(store.premium).toBe(snapshot.premium);
-          expect(store.birthDate).toStrictEqual(snapshotTestDate);
-          expect(store.birthDate.getTime()).toBe(snapshotTestDateMS);
-          expect(store.testNull).toBeNull();
-          expect(store.testUndefined).toBeUndefined();
-          expect(store.title).toBe(snapshot.title);
-          expect(store.description).toBe(snapshot.description);
-          expect(store.address).not.toBeNull();
-          expect(snapshot.address?.street).toBe(snapshot.address?.street);
-          expect(snapshot.address?.city).toBe(snapshot.address?.city);
-          expect(snapshot.address?.state).toBe(snapshot.address?.state);
-          expect(snapshot.address?.zip).toBe(snapshot.address?.zip);
-          expect(snapshot.address?.country).toBe(snapshot.address?.country);
-          expect(store.additionalAddresses).not.toBeNull();
-          expect(store.additionalAddresses).toHaveLength(2);
-          expect(store.additionalAddresses).toStrictEqual(snapshot.additionalAddresses);
-          expect(store.profile.firstName).toBe(snapshot.profile.firstName);
-          expect(store.profile.lastName).toBe(snapshot.profile.lastName);
-          expect(store.features).toStrictEqual(snapshot.features);
-          expect(store.todos.toJSON()).toStrictEqual(snapshot.todos);
-          expect(store.team).toBe(snapshot.team);
-        });
-
-        it('for a boolean', () => {
-          const snapshot = simpleSnapshotModifier(testSnapshot, 'premium');
-
-          hydrateStore(testStoreModel, store, snapshot);
-
-          expect(store.name).toBe(snapshot.name);
-          expect(store.age).toBe(snapshot.age);
-          expect(store.level).toBe(snapshot.level);
-          expect(store.weight).toBe(snapshot.weight);
-          expect(store.balance).toBe(snapshot.balance);
-          expect(store.premium).toBe(testInitialState.premium);
-          expect(store.birthDate).toStrictEqual(snapshotTestDate);
-          expect(store.birthDate.getTime()).toBe(snapshotTestDateMS);
-          expect(store.testNull).toBeNull();
-          expect(store.testUndefined).toBeUndefined();
-          expect(store.title).toBe(snapshot.title);
-          expect(store.description).toBe(snapshot.description);
-          expect(store.address).not.toBeNull();
-          expect(snapshot.address?.street).toBe(snapshot.address?.street);
-          expect(snapshot.address?.city).toBe(snapshot.address?.city);
-          expect(snapshot.address?.state).toBe(snapshot.address?.state);
-          expect(snapshot.address?.zip).toBe(snapshot.address?.zip);
-          expect(snapshot.address?.country).toBe(snapshot.address?.country);
-          expect(store.additionalAddresses).not.toBeNull();
-          expect(store.additionalAddresses).toHaveLength(2);
-          expect(store.additionalAddresses).toStrictEqual(snapshot.additionalAddresses);
-          expect(store.profile.firstName).toBe(snapshot.profile.firstName);
-          expect(store.profile.lastName).toBe(snapshot.profile.lastName);
-          expect(store.features).toStrictEqual(snapshot.features);
-          expect(store.todos.toJSON()).toStrictEqual(snapshot.todos);
-          expect(store.team).toBe(snapshot.team);
-        });
-
-        it('for a Date', () => {
-          const snapshot = simpleSnapshotModifier(testSnapshot, 'birthDate');
-
-          hydrateStore(testStoreModel, store, snapshot);
-
-          expect(store.name).toBe(snapshot.name);
-          expect(store.age).toBe(snapshot.age);
-          expect(store.level).toBe(snapshot.level);
-          expect(store.weight).toBe(snapshot.weight);
-          expect(store.balance).toBe(snapshot.balance);
-          expect(store.premium).toBe(snapshot.premium);
-          expect(store.birthDate).toStrictEqual(initialTestDate);
-          expect(store.birthDate.getTime()).toBe(initialTestDateMS);
-          expect(store.testNull).toBeNull();
-          expect(store.testUndefined).toBeUndefined();
-          expect(store.title).toBe(snapshot.title);
-          expect(store.description).toBe(snapshot.description);
-          expect(store.address).not.toBeNull();
-          expect(snapshot.address?.street).toBe(snapshot.address?.street);
-          expect(snapshot.address?.city).toBe(snapshot.address?.city);
-          expect(snapshot.address?.state).toBe(snapshot.address?.state);
-          expect(snapshot.address?.zip).toBe(snapshot.address?.zip);
-          expect(snapshot.address?.country).toBe(snapshot.address?.country);
-          expect(store.additionalAddresses).not.toBeNull();
-          expect(store.additionalAddresses).toHaveLength(2);
-          expect(store.additionalAddresses).toStrictEqual(snapshot.additionalAddresses);
-          expect(store.profile.firstName).toBe(snapshot.profile.firstName);
-          expect(store.profile.lastName).toBe(snapshot.profile.lastName);
-          expect(store.features).toStrictEqual(snapshot.features);
-          expect(store.todos.toJSON()).toStrictEqual(snapshot.todos);
-          expect(store.team).toBe(snapshot.team);
-        });
-
-        it('for a null', () => {
-          const snapshot = simpleSnapshotModifier(testSnapshot, 'testNull');
-
-          hydrateStore(testStoreModel, store, snapshot);
-
-          expect(store.name).toBe(snapshot.name);
-          expect(store.age).toBe(snapshot.age);
-          expect(store.level).toBe(snapshot.level);
-          expect(store.weight).toBe(snapshot.weight);
-          expect(store.balance).toBe(snapshot.balance);
-          expect(store.premium).toBe(snapshot.premium);
-          expect(store.birthDate).toStrictEqual(snapshotTestDate);
-          expect(store.birthDate.getTime()).toBe(snapshotTestDateMS);
-          expect(store.testNull).toBeNull();
-          expect(store.testUndefined).toBeUndefined();
-          expect(store.title).toBe(snapshot.title);
-          expect(store.description).toBe(snapshot.description);
-          expect(store.address).not.toBeNull();
-          expect(snapshot.address?.street).toBe(snapshot.address?.street);
-          expect(snapshot.address?.city).toBe(snapshot.address?.city);
-          expect(snapshot.address?.state).toBe(snapshot.address?.state);
-          expect(snapshot.address?.zip).toBe(snapshot.address?.zip);
-          expect(snapshot.address?.country).toBe(snapshot.address?.country);
-          expect(store.additionalAddresses).not.toBeNull();
-          expect(store.additionalAddresses).toHaveLength(2);
-          expect(store.additionalAddresses).toStrictEqual(snapshot.additionalAddresses);
-          expect(store.profile.firstName).toBe(snapshot.profile.firstName);
-          expect(store.profile.lastName).toBe(snapshot.profile.lastName);
-          expect(store.features).toStrictEqual(snapshot.features);
-          expect(store.todos.toJSON()).toStrictEqual(snapshot.todos);
-          expect(store.team).toBe(snapshot.team);
-        });
-
-        it('for an undefined', () => {
-          const snapshot = simpleSnapshotModifier(testSnapshot, 'testUndefined');
-
-          hydrateStore(testStoreModel, store, snapshot);
-
-          expect(store.name).toBe(snapshot.name);
-          expect(store.age).toBe(snapshot.age);
-          expect(store.level).toBe(snapshot.level);
-          expect(store.weight).toBe(snapshot.weight);
-          expect(store.balance).toBe(snapshot.balance);
-          expect(store.premium).toBe(snapshot.premium);
-          expect(store.birthDate).toStrictEqual(snapshotTestDate);
-          expect(store.birthDate.getTime()).toBe(snapshotTestDateMS);
-          expect(store.testNull).toBeNull();
-          expect(store.testUndefined).toBeUndefined();
-          expect(store.title).toBe(snapshot.title);
-          expect(store.description).toBe(snapshot.description);
-          expect(store.address).not.toBeNull();
-          expect(snapshot.address?.street).toBe(snapshot.address?.street);
-          expect(snapshot.address?.city).toBe(snapshot.address?.city);
-          expect(snapshot.address?.state).toBe(snapshot.address?.state);
-          expect(snapshot.address?.zip).toBe(snapshot.address?.zip);
-          expect(snapshot.address?.country).toBe(snapshot.address?.country);
-          expect(store.additionalAddresses).not.toBeNull();
-          expect(store.additionalAddresses).toHaveLength(2);
-          expect(store.additionalAddresses).toStrictEqual(snapshot.additionalAddresses);
-          expect(store.profile.firstName).toBe(snapshot.profile.firstName);
-          expect(store.profile.lastName).toBe(snapshot.profile.lastName);
-          expect(store.features).toStrictEqual(snapshot.features);
-          expect(store.todos.toJSON()).toStrictEqual(snapshot.todos);
-          expect(store.team).toBe(snapshot.team);
-        });
-      });
-
-      describe('when a required field is of wrong type', () => {
-        it.for([
-          ['number', 123],
-          ['boolean', true],
-          ['Date', snapshotTestDate],
-          ['null', null],
-          ['array', ['a', 'b', 'c']],
-          ['object', { a: 1, b: 2, c: 3 }],
-        ])('(%s) for a string', ([, value]) => {
-          const snapshot = simpleSnapshotModifier(testSnapshot, 'name', value);
-
-          hydrateStore(testStoreModel, store, snapshot);
-
-          expect(store.name).toBe(testInitialState.name);
-          expect(store.age).toBe(snapshot.age);
-          expect(store.level).toBe(snapshot.level);
-          expect(store.weight).toBe(snapshot.weight);
-          expect(store.balance).toBe(snapshot.balance);
-          expect(store.premium).toBe(snapshot.premium);
-          expect(store.birthDate).toStrictEqual(snapshotTestDate);
-          expect(store.birthDate.getTime()).toBe(snapshotTestDateMS);
-          expect(store.testNull).toBeNull();
-          expect(store.testUndefined).toBeUndefined();
-          expect(store.title).toBe(snapshot.title);
-          expect(store.description).toBe(snapshot.description);
-          expect(store.address).not.toBeNull();
-          expect(snapshot.address?.street).toBe(snapshot.address?.street);
-          expect(snapshot.address?.city).toBe(snapshot.address?.city);
-          expect(snapshot.address?.state).toBe(snapshot.address?.state);
-          expect(snapshot.address?.zip).toBe(snapshot.address?.zip);
-          expect(snapshot.address?.country).toBe(snapshot.address?.country);
-          expect(store.additionalAddresses).not.toBeNull();
-          expect(store.additionalAddresses).toHaveLength(2);
-          expect(store.additionalAddresses).toStrictEqual(snapshot.additionalAddresses);
-          expect(store.profile.firstName).toBe(snapshot.profile.firstName);
-          expect(store.profile.lastName).toBe(snapshot.profile.lastName);
-          expect(store.features).toStrictEqual(snapshot.features);
-          expect(store.todos.toJSON()).toStrictEqual(snapshot.todos);
-          expect(store.team).toBe(snapshot.team);
-        });
-
-        it.for([
-          ['string', 'Invalid'],
-          ['boolean', true],
-          ['Date', snapshotTestDate],
-          ['null', null],
-          ['array', ['a', 'b', 'c']],
-          ['object', { a: 1, b: 2, c: 3 }],
-        ])('(%s) for a number', ([, value]) => {
-          const snapshot = simpleSnapshotModifier(testSnapshot, 'age', value);
-
-          hydrateStore(testStoreModel, store, snapshot);
-
-          expect(store.name).toBe(snapshot.name);
-          expect(store.age).toBe(testInitialState.age);
-          expect(store.level).toBe(snapshot.level);
-          expect(store.weight).toBe(snapshot.weight);
-          expect(store.balance).toBe(snapshot.balance);
-          expect(store.premium).toBe(snapshot.premium);
-          expect(store.birthDate).toStrictEqual(snapshotTestDate);
-          expect(store.birthDate.getTime()).toBe(snapshotTestDateMS);
-          expect(store.testNull).toBeNull();
-          expect(store.testUndefined).toBeUndefined();
-          expect(store.title).toBe(snapshot.title);
-          expect(store.description).toBe(snapshot.description);
-          expect(store.address).not.toBeNull();
-          expect(snapshot.address?.street).toBe(snapshot.address?.street);
-          expect(snapshot.address?.city).toBe(snapshot.address?.city);
-          expect(snapshot.address?.state).toBe(snapshot.address?.state);
-          expect(snapshot.address?.zip).toBe(snapshot.address?.zip);
-          expect(snapshot.address?.country).toBe(snapshot.address?.country);
-          expect(store.additionalAddresses).not.toBeNull();
-          expect(store.additionalAddresses).toHaveLength(2);
-          expect(store.additionalAddresses).toStrictEqual(snapshot.additionalAddresses);
-          expect(store.profile.firstName).toBe(snapshot.profile.firstName);
-          expect(store.profile.lastName).toBe(snapshot.profile.lastName);
-          expect(store.features).toStrictEqual(snapshot.features);
-          expect(store.todos.toJSON()).toStrictEqual(snapshot.todos);
-          expect(store.team).toBe(snapshot.team);
-        });
-
-        it.for([
-          ['string', 'Invalid'],
-          ['float', 123.45],
-          ['boolean', true],
-          ['Date', snapshotTestDate],
-          ['null', null],
-          ['array', ['a', 'b', 'c']],
-          ['object', { a: 1, b: 2, c: 3 }],
-        ])('(%s) for an integer', ([, value]) => {
-          const snapshot = simpleSnapshotModifier(testSnapshot, 'level', value);
-
-          hydrateStore(testStoreModel, store, snapshot);
-
-          expect(store.name).toBe(snapshot.name);
-          expect(store.age).toBe(snapshot.age);
-          expect(store.level).toBe(testInitialState.level);
-          expect(store.weight).toBe(snapshot.weight);
-          expect(store.balance).toBe(snapshot.balance);
-          expect(store.premium).toBe(snapshot.premium);
-          expect(store.birthDate).toStrictEqual(snapshotTestDate);
-          expect(store.birthDate.getTime()).toBe(snapshotTestDateMS);
-          expect(store.testNull).toBeNull();
-          expect(store.testUndefined).toBeUndefined();
-          expect(store.title).toBe(snapshot.title);
-          expect(store.description).toBe(snapshot.description);
-          expect(store.address).not.toBeNull();
-          expect(snapshot.address?.street).toBe(snapshot.address?.street);
-          expect(snapshot.address?.city).toBe(snapshot.address?.city);
-          expect(snapshot.address?.state).toBe(snapshot.address?.state);
-          expect(snapshot.address?.zip).toBe(snapshot.address?.zip);
-          expect(snapshot.address?.country).toBe(snapshot.address?.country);
-          expect(store.additionalAddresses).not.toBeNull();
-          expect(store.additionalAddresses).toHaveLength(2);
-          expect(store.additionalAddresses).toStrictEqual(snapshot.additionalAddresses);
-          expect(store.profile.firstName).toBe(snapshot.profile.firstName);
-          expect(store.profile.lastName).toBe(snapshot.profile.lastName);
-          expect(store.features).toStrictEqual(snapshot.features);
-          expect(store.todos.toJSON()).toStrictEqual(snapshot.todos);
-          expect(store.team).toBe(snapshot.team);
-        });
-
-        it.for([
-          ['string', 'Invalid'],
-          ['integer', 123],
-          ['boolean', true],
-          ['Date', snapshotTestDate],
-          ['null', null],
-          ['array', ['a', 'b', 'c']],
-          ['object', { a: 1, b: 2, c: 3 }],
-        ])('(%s) for a float', ([, value]) => {
-          const snapshot = simpleSnapshotModifier(testSnapshot, 'weight', value);
-
-          hydrateStore(testStoreModel, store, snapshot);
-
-          expect(store.name).toBe(snapshot.name);
-          expect(store.age).toBe(snapshot.age);
-          expect(store.level).toBe(snapshot.level);
-          expect(store.weight).toBe(testInitialState.weight);
-          expect(store.balance).toBe(snapshot.balance);
-          expect(store.premium).toBe(snapshot.premium);
-          expect(store.birthDate).toStrictEqual(snapshotTestDate);
-          expect(store.birthDate.getTime()).toBe(snapshotTestDateMS);
-          expect(store.testNull).toBeNull();
-          expect(store.testUndefined).toBeUndefined();
-          expect(store.title).toBe(snapshot.title);
-          expect(store.description).toBe(snapshot.description);
-          expect(store.address).not.toBeNull();
-          expect(snapshot.address?.street).toBe(snapshot.address?.street);
-          expect(snapshot.address?.city).toBe(snapshot.address?.city);
-          expect(snapshot.address?.state).toBe(snapshot.address?.state);
-          expect(snapshot.address?.zip).toBe(snapshot.address?.zip);
-          expect(snapshot.address?.country).toBe(snapshot.address?.country);
-          expect(store.additionalAddresses).not.toBeNull();
-          expect(store.additionalAddresses).toHaveLength(2);
-          expect(store.additionalAddresses).toStrictEqual(snapshot.additionalAddresses);
-          expect(store.profile.firstName).toBe(snapshot.profile.firstName);
-          expect(store.profile.lastName).toBe(snapshot.profile.lastName);
-          expect(store.features).toStrictEqual(snapshot.features);
-          expect(store.todos.toJSON()).toStrictEqual(snapshot.todos);
-          expect(store.team).toBe(snapshot.team);
-        });
-
-        it.for([
-          ['string', 'Invalid'],
-          ['infinity', Infinity],
-          ['NaN', NaN],
-          ['negative infinity', -Infinity],
-          ['boolean', true],
-          ['Date', snapshotTestDate],
-          ['null', null],
-          ['array', ['a', 'b', 'c']],
-          ['object', { a: 1, b: 2, c: 3 }],
-        ])('(%s) for a finite', ([, value]) => {
-          const snapshot = simpleSnapshotModifier(testSnapshot, 'balance', value);
-
-          hydrateStore(testStoreModel, store, snapshot);
-
-          expect(store.name).toBe(snapshot.name);
-          expect(store.age).toBe(snapshot.age);
-          expect(store.level).toBe(snapshot.level);
-          expect(store.weight).toBe(snapshot.weight);
-          expect(store.balance).toBe(testInitialState.balance);
-          expect(store.premium).toBe(snapshot.premium);
-          expect(store.birthDate).toStrictEqual(snapshotTestDate);
-          expect(store.birthDate.getTime()).toBe(snapshotTestDateMS);
-          expect(store.testNull).toBeNull();
-          expect(store.testUndefined).toBeUndefined();
-          expect(store.title).toBe(snapshot.title);
-          expect(store.description).toBe(snapshot.description);
-          expect(store.address).not.toBeNull();
-          expect(snapshot.address?.street).toBe(snapshot.address?.street);
-          expect(snapshot.address?.city).toBe(snapshot.address?.city);
-          expect(snapshot.address?.state).toBe(snapshot.address?.state);
-          expect(snapshot.address?.zip).toBe(snapshot.address?.zip);
-          expect(snapshot.address?.country).toBe(snapshot.address?.country);
-          expect(store.additionalAddresses).not.toBeNull();
-          expect(store.additionalAddresses).toHaveLength(2);
-          expect(store.additionalAddresses).toStrictEqual(snapshot.additionalAddresses);
-          expect(store.profile.firstName).toBe(snapshot.profile.firstName);
-          expect(store.profile.lastName).toBe(snapshot.profile.lastName);
-          expect(store.features).toStrictEqual(snapshot.features);
-          expect(store.todos.toJSON()).toStrictEqual(snapshot.todos);
-          expect(store.team).toBe(snapshot.team);
-        });
-
-        it.for([
-          ['string', 'Invalid'],
-          ['number', 123],
-          ['Date', snapshotTestDate],
-          ['null', null],
-          ['array', ['a', 'b', 'c']],
-          ['object', { a: 1, b: 2, c: 3 }],
-        ])('(%s) for a boolean', ([, value]) => {
-          const snapshot = simpleSnapshotModifier(testSnapshot, 'premium', value);
-
-          hydrateStore(testStoreModel, store, snapshot);
-
-          expect(store.name).toBe(snapshot.name);
-          expect(store.age).toBe(snapshot.age);
-          expect(store.level).toBe(snapshot.level);
-          expect(store.weight).toBe(snapshot.weight);
-          expect(store.balance).toBe(snapshot.balance);
-          expect(store.premium).toBe(testInitialState.premium);
-          expect(store.birthDate).toStrictEqual(snapshotTestDate);
-          expect(store.birthDate.getTime()).toBe(snapshotTestDateMS);
-          expect(store.testNull).toBeNull();
-          expect(store.testUndefined).toBeUndefined();
-          expect(store.title).toBe(snapshot.title);
-          expect(store.description).toBe(snapshot.description);
-          expect(store.address).not.toBeNull();
-          expect(snapshot.address?.street).toBe(snapshot.address?.street);
-          expect(snapshot.address?.city).toBe(snapshot.address?.city);
-          expect(snapshot.address?.state).toBe(snapshot.address?.state);
-          expect(snapshot.address?.zip).toBe(snapshot.address?.zip);
-          expect(snapshot.address?.country).toBe(snapshot.address?.country);
-          expect(store.additionalAddresses).not.toBeNull();
-          expect(store.additionalAddresses).toHaveLength(2);
-          expect(store.additionalAddresses).toStrictEqual(snapshot.additionalAddresses);
-          expect(store.profile.firstName).toBe(snapshot.profile.firstName);
-          expect(store.profile.lastName).toBe(snapshot.profile.lastName);
-          expect(store.features).toStrictEqual(snapshot.features);
-          expect(store.todos.toJSON()).toStrictEqual(snapshot.todos);
-          expect(store.team).toBe(snapshot.team);
-        });
-
-        it.for([
-          ['string', 'Invalid'],
-          ['boolean', true],
-          ['null', null],
-          ['array', ['a', 'b', 'c']],
-          ['object', { a: 1, b: 2, c: 3 }],
-        ])('(%s) for a Date', ([, value]) => {
-          const snapshot = simpleSnapshotModifier(testSnapshot, 'birthDate', value);
-
-          hydrateStore(testStoreModel, store, snapshot);
-
-          expect(store.name).toBe(snapshot.name);
-          expect(store.age).toBe(snapshot.age);
-          expect(store.level).toBe(snapshot.level);
-          expect(store.weight).toBe(snapshot.weight);
-          expect(store.balance).toBe(snapshot.balance);
-          expect(store.premium).toBe(snapshot.premium);
-          expect(store.birthDate).toStrictEqual(initialTestDate);
-          expect(store.birthDate.getTime()).toBe(initialTestDateMS);
-          expect(store.testNull).toBeNull();
-          expect(store.testUndefined).toBeUndefined();
-          expect(store.title).toBe(snapshot.title);
-          expect(store.description).toBe(snapshot.description);
-          expect(store.address).not.toBeNull();
-          expect(snapshot.address?.street).toBe(snapshot.address?.street);
-          expect(snapshot.address?.city).toBe(snapshot.address?.city);
-          expect(snapshot.address?.state).toBe(snapshot.address?.state);
-          expect(snapshot.address?.zip).toBe(snapshot.address?.zip);
-          expect(snapshot.address?.country).toBe(snapshot.address?.country);
-          expect(store.additionalAddresses).not.toBeNull();
-          expect(store.additionalAddresses).toHaveLength(2);
-          expect(store.additionalAddresses).toStrictEqual(snapshot.additionalAddresses);
-          expect(store.profile.firstName).toBe(snapshot.profile.firstName);
-          expect(store.profile.lastName).toBe(snapshot.profile.lastName);
-          expect(store.features).toStrictEqual(snapshot.features);
-          expect(store.todos.toJSON()).toStrictEqual(snapshot.todos);
-          expect(store.team).toBe(snapshot.team);
-        });
-
-        it.for([
-          ['string', 'Invalid'],
-          ['number', 123],
-          ['boolean', true],
-          ['Date', snapshotTestDate],
-          ['array', ['a', 'b', 'c']],
-          ['object', { a: 1, b: 2, c: 3 }],
-        ])('(%s) for a null', ([, value]) => {
-          const snapshot = simpleSnapshotModifier(testSnapshot, 'testNull', value);
-
-          hydrateStore(testStoreModel, store, snapshot);
-
-          expect(store.name).toBe(snapshot.name);
-          expect(store.age).toBe(snapshot.age);
-          expect(store.level).toBe(snapshot.level);
-          expect(store.weight).toBe(snapshot.weight);
-          expect(store.balance).toBe(snapshot.balance);
-          expect(store.premium).toBe(snapshot.premium);
-          expect(store.birthDate).toStrictEqual(snapshotTestDate);
-          expect(store.birthDate.getTime()).toBe(snapshotTestDateMS);
-          expect(store.testNull).toBeNull();
-          expect(store.testUndefined).toBeUndefined();
-          expect(store.title).toBe(snapshot.title);
-          expect(store.description).toBe(snapshot.description);
-          expect(store.address).not.toBeNull();
-          expect(snapshot.address?.street).toBe(snapshot.address?.street);
-          expect(snapshot.address?.city).toBe(snapshot.address?.city);
-          expect(snapshot.address?.state).toBe(snapshot.address?.state);
-          expect(snapshot.address?.zip).toBe(snapshot.address?.zip);
-          expect(snapshot.address?.country).toBe(snapshot.address?.country);
-          expect(store.additionalAddresses).not.toBeNull();
-          expect(store.additionalAddresses).toHaveLength(2);
-          expect(store.additionalAddresses).toStrictEqual(snapshot.additionalAddresses);
-          expect(store.profile.firstName).toBe(snapshot.profile.firstName);
-          expect(store.profile.lastName).toBe(snapshot.profile.lastName);
-          expect(store.features).toStrictEqual(snapshot.features);
-          expect(store.todos.toJSON()).toStrictEqual(snapshot.todos);
-          expect(store.team).toBe(snapshot.team);
-        });
-
-        it.for([
-          ['string', 'Invalid'],
-          ['number', 123],
-          ['boolean', true],
-          ['Date', snapshotTestDate],
-          ['null', null],
-          ['array', ['a', 'b', 'c']],
-          ['object', { a: 1, b: 2, c: 3 }],
-        ])('(%s) for an undefined', ([, value]) => {
-          const snapshot = simpleSnapshotModifier(testSnapshot, 'testUndefined', value);
-
-          hydrateStore(testStoreModel, store, snapshot);
-
-          expect(store.name).toBe(snapshot.name);
-          expect(store.age).toBe(snapshot.age);
-          expect(store.level).toBe(snapshot.level);
-          expect(store.weight).toBe(snapshot.weight);
-          expect(store.balance).toBe(snapshot.balance);
-          expect(store.premium).toBe(snapshot.premium);
-          expect(store.birthDate).toStrictEqual(snapshotTestDate);
-          expect(store.birthDate.getTime()).toBe(snapshotTestDateMS);
-          expect(store.testNull).toBeNull();
-          expect(store.testUndefined).toBeUndefined();
-          expect(store.title).toBe(snapshot.title);
-          expect(store.description).toBe(snapshot.description);
-          expect(store.address).not.toBeNull();
-          expect(snapshot.address?.street).toBe(snapshot.address?.street);
-          expect(snapshot.address?.city).toBe(snapshot.address?.city);
-          expect(snapshot.address?.state).toBe(snapshot.address?.state);
-          expect(snapshot.address?.zip).toBe(snapshot.address?.zip);
-          expect(snapshot.address?.country).toBe(snapshot.address?.country);
-          expect(store.additionalAddresses).not.toBeNull();
-          expect(store.additionalAddresses).toHaveLength(2);
-          expect(store.additionalAddresses).toStrictEqual(snapshot.additionalAddresses);
-          expect(store.profile.firstName).toBe(snapshot.profile.firstName);
-          expect(store.profile.lastName).toBe(snapshot.profile.lastName);
-          expect(store.features).toStrictEqual(snapshot.features);
-          expect(store.todos.toJSON()).toStrictEqual(snapshot.todos);
-          expect(store.team).toBe(snapshot.team);
-        });
-      });
+  it('drops invalid array items without sparse holes and partially recovers model items', () => {
+    const Todo = types.model('Todo', {
+      id: types.string,
+      done: types.optional(types.boolean, false),
+    });
+    const Store = types.model('ArrayStore', {
+      numbers: types.array(types.number),
+      todos: types.array(Todo),
     });
 
-    // @link https://mobx-state-tree.js.org/API/#maybenull
-    // @link https://mobx-state-tree.js.org/API/#maybe
-    describe('for MST nullable types', () => {
-      describe('when the field is missing or `undefined`', () => {
-        it('for a maybeNull primitive type', () => {
-          const snapshot = simpleSnapshotModifier(testSnapshot, 'title');
-
-          hydrateStore(testStoreModel, store, snapshot);
-
-          expect(store.name).toBe(snapshot.name);
-          expect(store.age).toBe(snapshot.age);
-          expect(store.level).toBe(snapshot.level);
-          expect(store.weight).toBe(snapshot.weight);
-          expect(store.balance).toBe(snapshot.balance);
-          expect(store.premium).toBe(snapshot.premium);
-          expect(store.birthDate).toStrictEqual(snapshotTestDate);
-          expect(store.birthDate.getTime()).toBe(snapshotTestDateMS);
-          expect(store.testNull).toBeNull();
-          expect(store.testUndefined).toBeUndefined();
-          expect(store.title).toBeNull();
-          expect(store.description).toBe(snapshot.description);
-          expect(store.address).not.toBeNull();
-          expect(snapshot.address?.street).toBe(snapshot.address?.street);
-          expect(snapshot.address?.city).toBe(snapshot.address?.city);
-          expect(snapshot.address?.state).toBe(snapshot.address?.state);
-          expect(snapshot.address?.zip).toBe(snapshot.address?.zip);
-          expect(snapshot.address?.country).toBe(snapshot.address?.country);
-          expect(store.additionalAddresses).not.toBeNull();
-          expect(store.additionalAddresses).toHaveLength(2);
-          expect(store.additionalAddresses).toStrictEqual(snapshot.additionalAddresses);
-          expect(store.profile.firstName).toBe(snapshot.profile.firstName);
-          expect(store.profile.lastName).toBe(snapshot.profile.lastName);
-          expect(store.features).toStrictEqual(snapshot.features);
-          expect(store.todos.toJSON()).toStrictEqual(snapshot.todos);
-          expect(store.team).toBe(snapshot.team);
-        });
-
-        it('for a maybe primitive type', () => {
-          const snapshot = simpleSnapshotModifier(testSnapshot, 'description');
-
-          hydrateStore(testStoreModel, store, snapshot);
-
-          expect(store.name).toBe(snapshot.name);
-          expect(store.age).toBe(snapshot.age);
-          expect(store.level).toBe(snapshot.level);
-          expect(store.weight).toBe(snapshot.weight);
-          expect(store.balance).toBe(snapshot.balance);
-          expect(store.premium).toBe(snapshot.premium);
-          expect(store.birthDate).toStrictEqual(snapshotTestDate);
-          expect(store.birthDate.getTime()).toBe(snapshotTestDateMS);
-          expect(store.testNull).toBeNull();
-          expect(store.testUndefined).toBeUndefined();
-          expect(store.title).toBe(snapshot.title);
-          expect(store.description).toBeUndefined();
-          expect(store.address).not.toBeNull();
-          expect(snapshot.address?.street).toBe(snapshot.address?.street);
-          expect(snapshot.address?.city).toBe(snapshot.address?.city);
-          expect(snapshot.address?.state).toBe(snapshot.address?.state);
-          expect(snapshot.address?.zip).toBe(snapshot.address?.zip);
-          expect(snapshot.address?.country).toBe(snapshot.address?.country);
-          expect(store.additionalAddresses).not.toBeNull();
-          expect(store.additionalAddresses).toHaveLength(2);
-          expect(store.additionalAddresses).toStrictEqual(snapshot.additionalAddresses);
-          expect(store.profile.firstName).toBe(snapshot.profile.firstName);
-          expect(store.profile.lastName).toBe(snapshot.profile.lastName);
-          expect(store.features).toStrictEqual(snapshot.features);
-          expect(store.todos.toJSON()).toStrictEqual(snapshot.todos);
-          expect(store.team).toBe(snapshot.team);
-        });
-
-        it('for a maybeNull complex type', () => {
-          const snapshot = simpleSnapshotModifier(testSnapshot, 'address');
-
-          hydrateStore(testStoreModel, store, snapshot);
-
-          expect(store.name).toBe(snapshot.name);
-          expect(store.age).toBe(snapshot.age);
-          expect(store.level).toBe(snapshot.level);
-          expect(store.weight).toBe(snapshot.weight);
-          expect(store.balance).toBe(snapshot.balance);
-          expect(store.premium).toBe(snapshot.premium);
-          expect(store.birthDate).toStrictEqual(snapshotTestDate);
-          expect(store.birthDate.getTime()).toBe(snapshotTestDateMS);
-          expect(store.testNull).toBeNull();
-          expect(store.testUndefined).toBeUndefined();
-          expect(store.title).toBe(snapshot.title);
-          expect(store.description).toBe(snapshot.description);
-          expect(store.address).toBeNull();
-          expect(store.additionalAddresses).not.toBeNull();
-          expect(store.additionalAddresses).toHaveLength(2);
-          expect(store.additionalAddresses).toStrictEqual(snapshot.additionalAddresses);
-          expect(store.profile.firstName).toBe(snapshot.profile.firstName);
-          expect(store.profile.lastName).toBe(snapshot.profile.lastName);
-          expect(store.features).toStrictEqual(snapshot.features);
-          expect(store.todos.toJSON()).toStrictEqual(snapshot.todos);
-          expect(store.team).toBe(snapshot.team);
-        });
-
-        it('for a maybe complex type', () => {
-          const snapshot = simpleSnapshotModifier(testSnapshot, 'additionalAddresses');
-
-          hydrateStore(testStoreModel, store, snapshot);
-
-          expect(store.name).toBe(snapshot.name);
-          expect(store.age).toBe(snapshot.age);
-          expect(store.level).toBe(snapshot.level);
-          expect(store.weight).toBe(snapshot.weight);
-          expect(store.balance).toBe(snapshot.balance);
-          expect(store.premium).toBe(snapshot.premium);
-          expect(store.birthDate).toStrictEqual(snapshotTestDate);
-          expect(store.birthDate.getTime()).toBe(snapshotTestDateMS);
-          expect(store.testNull).toBeNull();
-          expect(store.testUndefined).toBeUndefined();
-          expect(store.title).toBe(snapshot.title);
-          expect(store.description).toBe(snapshot.description);
-          expect(store.address).not.toBeNull();
-          expect(snapshot.address?.street).toBe(snapshot.address?.street);
-          expect(snapshot.address?.city).toBe(snapshot.address?.city);
-          expect(snapshot.address?.state).toBe(snapshot.address?.state);
-          expect(snapshot.address?.zip).toBe(snapshot.address?.zip);
-          expect(snapshot.address?.country).toBe(snapshot.address?.country);
-          expect(store.additionalAddresses).toBeUndefined();
-          expect(store.profile.firstName).toBe(snapshot.profile.firstName);
-          expect(store.profile.lastName).toBe(snapshot.profile.lastName);
-          expect(store.features).toStrictEqual(snapshot.features);
-          expect(store.todos.toJSON()).toStrictEqual(snapshot.todos);
-          expect(store.team).toBe(snapshot.team);
-        });
-      });
-
-      describe('when the field is of wrong type', () => {
-        it.for([
-          ['number', 123],
-          ['boolean', true],
-          ['Date', snapshotTestDate],
-          ['null', null],
-          ['array', ['a', 'b', 'c']],
-          ['object', { a: 1, b: 2, c: 3 }],
-        ])('(%s) for a maybeNull primitive type', ([, value]) => {
-          const snapshot = simpleSnapshotModifier(testSnapshot, 'title', value);
-
-          hydrateStore(testStoreModel, store, snapshot);
-
-          expect(store.name).toBe(snapshot.name);
-          expect(store.age).toBe(snapshot.age);
-          expect(store.level).toBe(snapshot.level);
-          expect(store.weight).toBe(snapshot.weight);
-          expect(store.balance).toBe(snapshot.balance);
-          expect(store.premium).toBe(snapshot.premium);
-          expect(store.birthDate).toStrictEqual(snapshotTestDate);
-          expect(store.birthDate.getTime()).toBe(snapshotTestDateMS);
-          expect(store.testNull).toBeNull();
-          expect(store.testUndefined).toBeUndefined();
-          expect(store.title).toBeNull();
-          expect(store.description).toBe(snapshot.description);
-          expect(store.address).not.toBeNull();
-          expect(snapshot.address?.street).toBe(snapshot.address?.street);
-          expect(snapshot.address?.city).toBe(snapshot.address?.city);
-          expect(snapshot.address?.state).toBe(snapshot.address?.state);
-          expect(snapshot.address?.zip).toBe(snapshot.address?.zip);
-          expect(snapshot.address?.country).toBe(snapshot.address?.country);
-          expect(store.additionalAddresses).not.toBeNull();
-          expect(store.additionalAddresses).toHaveLength(2);
-          expect(store.additionalAddresses).toStrictEqual(snapshot.additionalAddresses);
-          expect(store.profile.firstName).toBe(snapshot.profile.firstName);
-          expect(store.profile.lastName).toBe(snapshot.profile.lastName);
-          expect(store.features).toStrictEqual(snapshot.features);
-          expect(store.todos.toJSON()).toStrictEqual(snapshot.todos);
-          expect(store.team).toBe(snapshot.team);
-        });
-
-        it.for([
-          ['number', 123],
-          ['boolean', true],
-          ['Date', snapshotTestDate],
-          ['null', null],
-          ['array', ['a', 'b', 'c']],
-          ['object', { a: 1, b: 2, c: 3 }],
-        ])('(%s) for a maybe primitive type', ([, value]) => {
-          const snapshot = simpleSnapshotModifier(testSnapshot, 'description', value);
-
-          hydrateStore(testStoreModel, store, snapshot);
-
-          expect(store.name).toBe(snapshot.name);
-          expect(store.age).toBe(snapshot.age);
-          expect(store.level).toBe(snapshot.level);
-          expect(store.weight).toBe(snapshot.weight);
-          expect(store.balance).toBe(snapshot.balance);
-          expect(store.premium).toBe(snapshot.premium);
-          expect(store.birthDate).toStrictEqual(snapshotTestDate);
-          expect(store.birthDate.getTime()).toBe(snapshotTestDateMS);
-          expect(store.testNull).toBeNull();
-          expect(store.testUndefined).toBeUndefined();
-          expect(store.title).toBe(snapshot.title);
-          expect(store.description).toBeUndefined();
-          expect(store.address).not.toBeNull();
-          expect(snapshot.address?.street).toBe(snapshot.address?.street);
-          expect(snapshot.address?.city).toBe(snapshot.address?.city);
-          expect(snapshot.address?.state).toBe(snapshot.address?.state);
-          expect(snapshot.address?.zip).toBe(snapshot.address?.zip);
-          expect(snapshot.address?.country).toBe(snapshot.address?.country);
-          expect(store.additionalAddresses).not.toBeNull();
-          expect(store.additionalAddresses).toHaveLength(2);
-          expect(store.additionalAddresses).toStrictEqual(snapshot.additionalAddresses);
-          expect(store.profile.firstName).toBe(snapshot.profile.firstName);
-          expect(store.profile.lastName).toBe(snapshot.profile.lastName);
-          expect(store.features).toStrictEqual(snapshot.features);
-          expect(store.todos.toJSON()).toStrictEqual(snapshot.todos);
-          expect(store.team).toBe(snapshot.team);
-        });
-
-        it.for([
-          ['string', 'Invalid'],
-          ['number', 123],
-          ['boolean', true],
-          ['Date', snapshotTestDate],
-          ['undefined', undefined],
-          ['array', ['a', 'b', 'c']],
-          ['object', { a: 1, b: 2, c: 3 }],
-        ])('(%s) for a maybeNull complex type', ([, value]) => {
-          const snapshot = simpleSnapshotModifier(testSnapshot, 'address', value);
-
-          hydrateStore(testStoreModel, store, snapshot);
-
-          expect(store.name).toBe(snapshot.name);
-          expect(store.age).toBe(snapshot.age);
-          expect(store.level).toBe(snapshot.level);
-          expect(store.weight).toBe(snapshot.weight);
-          expect(store.balance).toBe(snapshot.balance);
-          expect(store.premium).toBe(snapshot.premium);
-          expect(store.birthDate).toStrictEqual(snapshotTestDate);
-          expect(store.birthDate.getTime()).toBe(snapshotTestDateMS);
-          expect(store.testNull).toBeNull();
-          expect(store.testUndefined).toBeUndefined();
-          expect(store.title).toBe(snapshot.title);
-          expect(store.description).toBe(snapshot.description);
-          expect(store.address).toBeNull();
-          expect(store.additionalAddresses).not.toBeNull();
-          expect(store.additionalAddresses).toHaveLength(2);
-          expect(store.additionalAddresses).toStrictEqual(snapshot.additionalAddresses);
-          expect(store.profile.firstName).toBe(snapshot.profile.firstName);
-          expect(store.profile.lastName).toBe(snapshot.profile.lastName);
-          expect(store.features).toStrictEqual(snapshot.features);
-          expect(store.todos.toJSON()).toStrictEqual(snapshot.todos);
-          expect(store.team).toBe(snapshot.team);
-        });
-
-        it.for([
-          ['string', 'Invalid'],
-          ['number', 123],
-          ['boolean', true],
-          ['Date', snapshotTestDate],
-          ['null', null],
-          ['object', { a: 1, b: 2, c: 3 }],
-        ])('(%s) for a maybe complex type', ([, value]) => {
-          const snapshot = simpleSnapshotModifier(testSnapshot, 'additionalAddresses', value);
-
-          hydrateStore(testStoreModel, store, snapshot);
-
-          expect(store.name).toBe(snapshot.name);
-          expect(store.age).toBe(snapshot.age);
-          expect(store.level).toBe(snapshot.level);
-          expect(store.weight).toBe(snapshot.weight);
-          expect(store.balance).toBe(snapshot.balance);
-          expect(store.premium).toBe(snapshot.premium);
-          expect(store.birthDate).toStrictEqual(snapshotTestDate);
-          expect(store.birthDate.getTime()).toBe(snapshotTestDateMS);
-          expect(store.testNull).toBeNull();
-          expect(store.testUndefined).toBeUndefined();
-          expect(store.title).toBe(snapshot.title);
-          expect(store.description).toBe(snapshot.description);
-          expect(store.address).not.toBeNull();
-          expect(snapshot.address?.street).toBe(snapshot.address?.street);
-          expect(snapshot.address?.city).toBe(snapshot.address?.city);
-          expect(snapshot.address?.state).toBe(snapshot.address?.state);
-          expect(snapshot.address?.zip).toBe(snapshot.address?.zip);
-          expect(snapshot.address?.country).toBe(snapshot.address?.country);
-          expect(store.additionalAddresses).toBeUndefined();
-          expect(store.profile.firstName).toBe(snapshot.profile.firstName);
-          expect(store.profile.lastName).toBe(snapshot.profile.lastName);
-          expect(store.features).toStrictEqual(snapshot.features);
-          expect(store.todos.toJSON()).toStrictEqual(snapshot.todos);
-          expect(store.team).toBe(snapshot.team);
-        });
-      });
+    const store = Store.create({ numbers: [0], todos: [] });
+    const res = hydrateStore(Store, store, {
+      numbers: [1, 'bad', 2, null, 3],
+      todos: [
+        { id: 't1', done: 'not-bool' },
+        'completely-invalid',
+        { id: 999, done: true },
+        { id: 't2', done: true },
+      ],
     });
 
-    // @link https://mobx-state-tree.js.org/overview/types#complex-types
-    describe('for MST complex types', () => {
-      describe('when the field is missing or `undefined`', () => {
-        it('for a model', () => {
-          const snapshot = simpleSnapshotModifier(testSnapshot, 'profile');
-
-          hydrateStore(testStoreModel, store, snapshot);
-
-          expect(store.name).toBe(snapshot.name);
-          expect(store.age).toBe(snapshot.age);
-          expect(store.level).toBe(snapshot.level);
-          expect(store.weight).toBe(snapshot.weight);
-          expect(store.balance).toBe(snapshot.balance);
-          expect(store.premium).toBe(snapshot.premium);
-          expect(store.birthDate).toStrictEqual(snapshotTestDate);
-          expect(store.birthDate.getTime()).toBe(snapshotTestDateMS);
-          expect(store.testNull).toBeNull();
-          expect(store.testUndefined).toBeUndefined();
-          expect(store.title).toBe(snapshot.title);
-          expect(store.description).toBe(snapshot.description);
-          expect(store.address).not.toBeNull();
-          expect(snapshot.address?.street).toBe(snapshot.address?.street);
-          expect(snapshot.address?.city).toBe(snapshot.address?.city);
-          expect(snapshot.address?.state).toBe(snapshot.address?.state);
-          expect(snapshot.address?.zip).toBe(snapshot.address?.zip);
-          expect(snapshot.address?.country).toBe(snapshot.address?.country);
-          expect(store.additionalAddresses).not.toBeNull();
-          expect(store.additionalAddresses).toHaveLength(2);
-          expect(store.additionalAddresses).toStrictEqual(snapshot.additionalAddresses);
-          expect(store.profile.firstName).toBe(testInitialState.profile.firstName);
-          expect(store.profile.lastName).toBe(testInitialState.profile.lastName);
-          expect(store.features).toStrictEqual(snapshot.features);
-          expect(store.todos.toJSON()).toStrictEqual(snapshot.todos);
-          expect(store.team).toBe(snapshot.team);
-        });
-
-        it('for an array of primitives', () => {
-          const snapshot = simpleSnapshotModifier(testSnapshot, 'features');
-
-          hydrateStore(testStoreModel, store, snapshot);
-
-          expect(store.name).toBe(snapshot.name);
-          expect(store.age).toBe(snapshot.age);
-          expect(store.level).toBe(snapshot.level);
-          expect(store.weight).toBe(snapshot.weight);
-          expect(store.balance).toBe(snapshot.balance);
-          expect(store.premium).toBe(snapshot.premium);
-          expect(store.birthDate).toStrictEqual(snapshotTestDate);
-          expect(store.birthDate.getTime()).toBe(snapshotTestDateMS);
-          expect(store.testNull).toBeNull();
-          expect(store.testUndefined).toBeUndefined();
-          expect(store.title).toBe(snapshot.title);
-          expect(store.description).toBe(snapshot.description);
-          expect(store.address).not.toBeNull();
-          expect(snapshot.address?.street).toBe(snapshot.address?.street);
-          expect(snapshot.address?.city).toBe(snapshot.address?.city);
-          expect(snapshot.address?.state).toBe(snapshot.address?.state);
-          expect(snapshot.address?.zip).toBe(snapshot.address?.zip);
-          expect(snapshot.address?.country).toBe(snapshot.address?.country);
-          expect(store.additionalAddresses).not.toBeNull();
-          expect(store.additionalAddresses).toHaveLength(2);
-          expect(store.additionalAddresses).toStrictEqual(snapshot.additionalAddresses);
-          expect(store.profile.firstName).toBe(snapshot.profile.firstName);
-          expect(store.profile.lastName).toBe(snapshot.profile.lastName);
-          expect(store.features).toStrictEqual([]);
-          expect(store.favorites).toStrictEqual(snapshot.favorites);
-          expect(store.todos.toJSON()).toStrictEqual(snapshot.todos);
-          expect(store.team).toBe(snapshot.team);
-        });
-
-        it('for an array of models', () => {
-          const snapshot = simpleSnapshotModifier(testSnapshot, 'favorites');
-
-          hydrateStore(testStoreModel, store, snapshot);
-
-          expect(store.name).toBe(snapshot.name);
-          expect(store.age).toBe(snapshot.age);
-          expect(store.level).toBe(snapshot.level);
-          expect(store.weight).toBe(snapshot.weight);
-          expect(store.balance).toBe(snapshot.balance);
-          expect(store.premium).toBe(snapshot.premium);
-          expect(store.birthDate).toStrictEqual(snapshotTestDate);
-          expect(store.birthDate.getTime()).toBe(snapshotTestDateMS);
-          expect(store.testNull).toBeNull();
-          expect(store.testUndefined).toBeUndefined();
-          expect(store.title).toBe(snapshot.title);
-          expect(store.description).toBe(snapshot.description);
-          expect(store.address).not.toBeNull();
-          expect(snapshot.address?.street).toBe(snapshot.address?.street);
-          expect(snapshot.address?.city).toBe(snapshot.address?.city);
-          expect(snapshot.address?.state).toBe(snapshot.address?.state);
-          expect(snapshot.address?.zip).toBe(snapshot.address?.zip);
-          expect(snapshot.address?.country).toBe(snapshot.address?.country);
-          expect(store.additionalAddresses).not.toBeNull();
-          expect(store.additionalAddresses).toHaveLength(2);
-          expect(store.additionalAddresses).toStrictEqual(snapshot.additionalAddresses);
-          expect(store.profile.firstName).toBe(snapshot.profile.firstName);
-          expect(store.profile.lastName).toBe(snapshot.profile.lastName);
-          expect(store.features).toStrictEqual(snapshot.features);
-          expect(store.favorites).toStrictEqual([]);
-          expect(store.todos.toJSON()).toStrictEqual(snapshot.todos);
-          expect(store.team).toBe(snapshot.team);
-        });
-
-        it('for a map', () => {
-          const snapshot = simpleSnapshotModifier(testSnapshot, 'todos');
-
-          hydrateStore(testStoreModel, store, snapshot);
-
-          expect(store.name).toBe(snapshot.name);
-          expect(store.age).toBe(snapshot.age);
-          expect(store.level).toBe(snapshot.level);
-          expect(store.weight).toBe(snapshot.weight);
-          expect(store.balance).toBe(snapshot.balance);
-          expect(store.premium).toBe(snapshot.premium);
-          expect(store.birthDate).toStrictEqual(snapshotTestDate);
-          expect(store.birthDate.getTime()).toBe(snapshotTestDateMS);
-          expect(store.testNull).toBeNull();
-          expect(store.testUndefined).toBeUndefined();
-          expect(store.title).toBe(snapshot.title);
-          expect(store.description).toBe(snapshot.description);
-          expect(store.address).not.toBeNull();
-          expect(snapshot.address?.street).toBe(snapshot.address?.street);
-          expect(snapshot.address?.city).toBe(snapshot.address?.city);
-          expect(snapshot.address?.state).toBe(snapshot.address?.state);
-          expect(snapshot.address?.zip).toBe(snapshot.address?.zip);
-          expect(snapshot.address?.country).toBe(snapshot.address?.country);
-          expect(store.additionalAddresses).not.toBeNull();
-          expect(store.additionalAddresses).toHaveLength(2);
-          expect(store.additionalAddresses).toStrictEqual(snapshot.additionalAddresses);
-          expect(store.profile.firstName).toBe(snapshot.profile.firstName);
-          expect(store.profile.lastName).toBe(snapshot.profile.lastName);
-          expect(store.features).toStrictEqual(snapshot.features);
-          expect(store.favorites).toStrictEqual(snapshot.favorites);
-          expect(store.todos.toJSON()).toStrictEqual({});
-          expect(store.team).toBe(snapshot.team);
-        });
-      });
-
-      describe('when the field is of wrong type', () => {
-        it.for([
-          ['string', 'Invalid'],
-          ['number', 123],
-          ['boolean', true],
-          ['Date', snapshotTestDate],
-          ['null', null],
-          ['array', ['a', 'b', 'c']],
-          ['object', { a: 1, b: 2, c: 3 }],
-        ])('(%s) for a model', ([, value]) => {
-          const snapshot = simpleSnapshotModifier(testSnapshot, 'profile', value);
-
-          hydrateStore(testStoreModel, store, snapshot);
-
-          expect(store.name).toBe(snapshot.name);
-          expect(store.age).toBe(snapshot.age);
-          expect(store.level).toBe(snapshot.level);
-          expect(store.weight).toBe(snapshot.weight);
-          expect(store.balance).toBe(snapshot.balance);
-          expect(store.premium).toBe(snapshot.premium);
-          expect(store.birthDate).toStrictEqual(snapshotTestDate);
-          expect(store.birthDate.getTime()).toBe(snapshotTestDateMS);
-          expect(store.testNull).toBeNull();
-          expect(store.testUndefined).toBeUndefined();
-          expect(store.title).toBe(snapshot.title);
-          expect(store.description).toBe(snapshot.description);
-          expect(store.address).not.toBeNull();
-          expect(snapshot.address?.street).toBe(snapshot.address?.street);
-          expect(snapshot.address?.city).toBe(snapshot.address?.city);
-          expect(snapshot.address?.state).toBe(snapshot.address?.state);
-          expect(snapshot.address?.zip).toBe(snapshot.address?.zip);
-          expect(snapshot.address?.country).toBe(snapshot.address?.country);
-          expect(store.additionalAddresses).not.toBeNull();
-          expect(store.additionalAddresses).toHaveLength(2);
-          expect(store.additionalAddresses).toStrictEqual(snapshot.additionalAddresses);
-          expect(store.profile.firstName).toBe(testInitialState.profile.firstName);
-          expect(store.profile.lastName).toBe(testInitialState.profile.lastName);
-          expect(store.features).toStrictEqual(snapshot.features);
-          expect(store.todos.toJSON()).toStrictEqual(snapshot.todos);
-          expect(store.team).toBe(snapshot.team);
-        });
-
-        it.for([
-          ['string', 'Invalid'],
-          ['number', 123],
-          ['boolean', true],
-          ['Date', snapshotTestDate],
-          ['null', null],
-          ['object', { a: 1, b: 2, c: 3 }],
-        ])('(%s) for an array of primitives', ([, value]) => {
-          const snapshot = simpleSnapshotModifier(testSnapshot, 'features', value);
-
-          hydrateStore(testStoreModel, store, snapshot);
-
-          expect(store.name).toBe(snapshot.name);
-          expect(store.age).toBe(snapshot.age);
-          expect(store.level).toBe(snapshot.level);
-          expect(store.weight).toBe(snapshot.weight);
-          expect(store.balance).toBe(snapshot.balance);
-          expect(store.premium).toBe(snapshot.premium);
-          expect(store.birthDate).toStrictEqual(snapshotTestDate);
-          expect(store.birthDate.getTime()).toBe(snapshotTestDateMS);
-          expect(store.testNull).toBeNull();
-          expect(store.testUndefined).toBeUndefined();
-          expect(store.title).toBe(snapshot.title);
-          expect(store.description).toBe(snapshot.description);
-          expect(store.address).not.toBeNull();
-          expect(snapshot.address?.street).toBe(snapshot.address?.street);
-          expect(snapshot.address?.city).toBe(snapshot.address?.city);
-          expect(snapshot.address?.state).toBe(snapshot.address?.state);
-          expect(snapshot.address?.zip).toBe(snapshot.address?.zip);
-          expect(snapshot.address?.country).toBe(snapshot.address?.country);
-          expect(store.additionalAddresses).not.toBeNull();
-          expect(store.additionalAddresses).toHaveLength(2);
-          expect(store.additionalAddresses).toStrictEqual(snapshot.additionalAddresses);
-          expect(store.profile.firstName).toBe(snapshot.profile.firstName);
-          expect(store.profile.lastName).toBe(snapshot.profile.lastName);
-          expect(store.features).toStrictEqual([]);
-          expect(store.favorites).toStrictEqual(snapshot.favorites);
-          expect(store.todos.toJSON()).toStrictEqual(snapshot.todos);
-          expect(store.team).toBe(snapshot.team);
-        });
-
-        it.for([
-          ['string', 'Invalid'],
-          ['number', 123],
-          ['boolean', true],
-          ['Date', snapshotTestDate],
-          ['null', null],
-          ['array', ['a', 'b', 'c']],
-          ['object', { a: 1, b: 2, c: 3 }],
-        ])('(%s) for an array of models', ([, value]) => {
-          const snapshot = simpleSnapshotModifier(testSnapshot, 'favorites', value);
-
-          hydrateStore(testStoreModel, store, snapshot);
-
-          expect(store.name).toBe(snapshot.name);
-          expect(store.age).toBe(snapshot.age);
-          expect(store.level).toBe(snapshot.level);
-          expect(store.weight).toBe(snapshot.weight);
-          expect(store.balance).toBe(snapshot.balance);
-          expect(store.premium).toBe(snapshot.premium);
-          expect(store.birthDate).toStrictEqual(snapshotTestDate);
-          expect(store.birthDate.getTime()).toBe(snapshotTestDateMS);
-          expect(store.testNull).toBeNull();
-          expect(store.testUndefined).toBeUndefined();
-          expect(store.title).toBe(snapshot.title);
-          expect(store.description).toBe(snapshot.description);
-          expect(store.address).not.toBeNull();
-          expect(snapshot.address?.street).toBe(snapshot.address?.street);
-          expect(snapshot.address?.city).toBe(snapshot.address?.city);
-          expect(snapshot.address?.state).toBe(snapshot.address?.state);
-          expect(snapshot.address?.zip).toBe(snapshot.address?.zip);
-          expect(snapshot.address?.country).toBe(snapshot.address?.country);
-          expect(store.additionalAddresses).not.toBeNull();
-          expect(store.additionalAddresses).toHaveLength(2);
-          expect(store.additionalAddresses).toStrictEqual(snapshot.additionalAddresses);
-          expect(store.profile.firstName).toBe(snapshot.profile.firstName);
-          expect(store.profile.lastName).toBe(snapshot.profile.lastName);
-          expect(store.features).toStrictEqual(snapshot.features);
-          expect(store.favorites).toStrictEqual([]);
-          expect(store.todos.toJSON()).toStrictEqual(snapshot.todos);
-          expect(store.team).toBe(snapshot.team);
-        });
-
-        it.for([
-          ['string', 'Invalid'],
-          ['number', 123],
-          ['boolean', true],
-          ['Date', snapshotTestDate],
-          ['null', null],
-          ['array', ['a', 'b', 'c']],
-          ['object', { a: 1, b: 2, c: 3 }],
-        ])('(%s) for a map', ([, value]) => {
-          const snapshot = simpleSnapshotModifier(testSnapshot, 'todos', value);
-
-          hydrateStore(testStoreModel, store, snapshot);
-
-          expect(store.name).toBe(snapshot.name);
-          expect(store.age).toBe(snapshot.age);
-          expect(store.level).toBe(snapshot.level);
-          expect(store.weight).toBe(snapshot.weight);
-          expect(store.balance).toBe(snapshot.balance);
-          expect(store.premium).toBe(snapshot.premium);
-          expect(store.birthDate).toStrictEqual(snapshotTestDate);
-          expect(store.birthDate.getTime()).toBe(snapshotTestDateMS);
-          expect(store.testNull).toBeNull();
-          expect(store.testUndefined).toBeUndefined();
-          expect(store.title).toBe(snapshot.title);
-          expect(store.description).toBe(snapshot.description);
-          expect(store.address).not.toBeNull();
-          expect(snapshot.address?.street).toBe(snapshot.address?.street);
-          expect(snapshot.address?.city).toBe(snapshot.address?.city);
-          expect(snapshot.address?.state).toBe(snapshot.address?.state);
-          expect(snapshot.address?.zip).toBe(snapshot.address?.zip);
-          expect(snapshot.address?.country).toBe(snapshot.address?.country);
-          expect(store.additionalAddresses).not.toBeNull();
-          expect(store.additionalAddresses).toHaveLength(2);
-          expect(store.additionalAddresses).toStrictEqual(snapshot.additionalAddresses);
-          expect(store.profile.firstName).toBe(snapshot.profile.firstName);
-          expect(store.profile.lastName).toBe(snapshot.profile.lastName);
-          expect(store.features).toStrictEqual(snapshot.features);
-          expect(store.favorites).toStrictEqual(snapshot.favorites);
-          expect(store.todos.toJSON()).toStrictEqual({});
-          expect(store.team).toBe(snapshot.team);
-        });
-      });
-    });
-
-    // @link https://mobx-state-tree.js.org/overview/types#utility-types
-    describe('for MST Utility types', () => {
-      describe('when the field is missing or `undefined`', () => {
-        it('for an union of literal type', () => {
-          const snapshot = simpleSnapshotModifier(testSnapshot, 'team');
-
-          hydrateStore(testStoreModel, store, snapshot);
-
-          expect(store.name).toBe(snapshot.name);
-          expect(store.age).toBe(snapshot.age);
-          expect(store.level).toBe(snapshot.level);
-          expect(store.weight).toBe(snapshot.weight);
-          expect(store.balance).toBe(snapshot.balance);
-          expect(store.premium).toBe(snapshot.premium);
-          expect(store.birthDate).toStrictEqual(snapshotTestDate);
-          expect(store.birthDate.getTime()).toBe(snapshotTestDateMS);
-          expect(store.testNull).toBeNull();
-          expect(store.testUndefined).toBeUndefined();
-          expect(store.title).toBe(snapshot.title);
-          expect(store.description).toBe(snapshot.description);
-          expect(store.address).not.toBeNull();
-          expect(snapshot.address?.street).toBe(snapshot.address?.street);
-          expect(snapshot.address?.city).toBe(snapshot.address?.city);
-          expect(snapshot.address?.state).toBe(snapshot.address?.state);
-          expect(snapshot.address?.zip).toBe(snapshot.address?.zip);
-          expect(snapshot.address?.country).toBe(snapshot.address?.country);
-          expect(store.additionalAddresses).not.toBeNull();
-          expect(store.additionalAddresses).toHaveLength(2);
-          expect(store.additionalAddresses).toStrictEqual(snapshot.additionalAddresses);
-          expect(store.profile.firstName).toBe(snapshot.profile.firstName);
-          expect(store.profile.lastName).toBe(snapshot.profile.lastName);
-          expect(store.features).toStrictEqual(snapshot.features);
-          expect(store.favorites).toStrictEqual(snapshot.favorites);
-          expect(store.todos.toJSON()).toStrictEqual(snapshot.todos);
-          expect(store.team).toBe(testInitialState.team);
-        });
-      });
-
-      describe('when the field is of wrong type', () => {
-        it.for([
-          ['incorrect string', 'E'],
-          ['number', 123],
-          ['boolean', true],
-          ['Date', snapshotTestDate],
-          ['null', null],
-          ['array', ['a', 'b', 'c']],
-          ['object', { a: 1, b: 2, c: 3 }],
-        ])('(%s) for an union of literal type', ([, value]) => {
-          const snapshot = simpleSnapshotModifier(testSnapshot, 'team', value);
-
-          hydrateStore(testStoreModel, store, snapshot);
-
-          expect(store.name).toBe(snapshot.name);
-          expect(store.age).toBe(snapshot.age);
-          expect(store.level).toBe(snapshot.level);
-          expect(store.weight).toBe(snapshot.weight);
-          expect(store.balance).toBe(snapshot.balance);
-          expect(store.premium).toBe(snapshot.premium);
-          expect(store.birthDate).toStrictEqual(snapshotTestDate);
-          expect(store.birthDate.getTime()).toBe(snapshotTestDateMS);
-          expect(store.testNull).toBeNull();
-          expect(store.testUndefined).toBeUndefined();
-          expect(store.title).toBe(snapshot.title);
-          expect(store.description).toBe(snapshot.description);
-          expect(store.address).not.toBeNull();
-          expect(snapshot.address?.street).toBe(snapshot.address?.street);
-          expect(snapshot.address?.city).toBe(snapshot.address?.city);
-          expect(snapshot.address?.state).toBe(snapshot.address?.state);
-          expect(snapshot.address?.zip).toBe(snapshot.address?.zip);
-          expect(snapshot.address?.country).toBe(snapshot.address?.country);
-          expect(store.additionalAddresses).not.toBeNull();
-          expect(store.additionalAddresses).toHaveLength(2);
-          expect(store.additionalAddresses).toStrictEqual(snapshot.additionalAddresses);
-          expect(store.profile.firstName).toBe(snapshot.profile.firstName);
-          expect(store.profile.lastName).toBe(snapshot.profile.lastName);
-          expect(store.features).toStrictEqual(snapshot.features);
-          expect(store.favorites).toStrictEqual(snapshot.favorites);
-          expect(store.todos.toJSON()).toStrictEqual(snapshot.todos);
-          expect(store.team).toBe(testInitialState.team);
-        });
-      });
-    });
-
-    describe('when the data is partially missing or incorrect', () => {
-      it.for([
-        [
-          'missing fields',
-          {
-            city: 'New York',
-            country: 'USA',
-          },
-        ],
-        [
-          'incorrect fields',
-          {
-            street: 123,
-            city: 'New York',
-            country: 'USA',
-          },
-        ],
-        [
-          'missing and incorrect fields',
-          {
-            street: 123,
-            country: 'USA',
-            zip: '10001',
-          },
-        ],
-      ])(
-        'for incorrect data (%s) inside a model which is an optional field without initial value',
-        ([, value]) => {
-          const snapshot = simpleSnapshotModifier(testSnapshot, 'address', value);
-
-          hydrateStore(testStoreModel, store, snapshot);
-
-          expect(store.name).toBe(snapshot.name);
-          expect(store.age).toBe(snapshot.age);
-          expect(store.level).toBe(snapshot.level);
-          expect(store.weight).toBe(snapshot.weight);
-          expect(store.balance).toBe(snapshot.balance);
-          expect(store.premium).toBe(snapshot.premium);
-          expect(store.birthDate).toStrictEqual(snapshotTestDate);
-          expect(store.birthDate.getTime()).toBe(snapshotTestDateMS);
-          expect(store.testNull).toBeNull();
-          expect(store.testUndefined).toBeUndefined();
-          expect(store.title).toBe(snapshot.title);
-          expect(store.description).toBe(snapshot.description);
-          expect(store.address).toBe(null);
-          expect(store.additionalAddresses).not.toBeNull();
-          expect(store.additionalAddresses).toHaveLength(2);
-          expect(store.additionalAddresses).toStrictEqual(snapshot.additionalAddresses);
-          expect(store.profile.firstName).toBe(snapshot.profile.firstName);
-          expect(store.profile.lastName).toBe(snapshot.profile.lastName);
-          expect(store.features).toStrictEqual(snapshot.features);
-          expect(store.todos.toJSON()).toStrictEqual(snapshot.todos);
-          expect(store.team).toBe(snapshot.team);
-        }
-      );
-
-      it.for([
-        [
-          'missing fields',
-          {
-            city: 'New York',
-            country: 'USA',
-          },
-        ],
-        [
-          'incorrect fields',
-          {
-            street: 123,
-            city: 'New York',
-            country: 'USA',
-          },
-        ],
-        [
-          'missing and incorrect fields',
-          {
-            street: 123,
-            country: 'USA',
-            zip: '10001',
-          },
-        ],
-      ])(
-        'for incorrect data (%s) inside a model which is an optional field with initial value',
-        ([, value]) => {
-          applySnapshot(store, testSnapshot);
-
-          expect(store.address).toStrictEqual(testSnapshot.address);
-
-          const snapshot = simpleSnapshotModifier(testSnapshot, 'address', value);
-
-          hydrateStore(testStoreModel, store, snapshot);
-
-          expect(store.name).toBe(snapshot.name);
-          expect(store.age).toBe(snapshot.age);
-          expect(store.level).toBe(snapshot.level);
-          expect(store.weight).toBe(snapshot.weight);
-          expect(store.balance).toBe(snapshot.balance);
-          expect(store.premium).toBe(snapshot.premium);
-          expect(store.birthDate).toStrictEqual(snapshotTestDate);
-          expect(store.birthDate.getTime()).toBe(snapshotTestDateMS);
-          expect(store.testNull).toBeNull();
-          expect(store.testUndefined).toBeUndefined();
-          expect(store.title).toBe(snapshot.title);
-          expect(store.description).toBe(snapshot.description);
-          expect(store.address).toBe(null);
-          expect(store.additionalAddresses).not.toBeNull();
-          expect(store.additionalAddresses).toHaveLength(2);
-          expect(store.additionalAddresses).toStrictEqual(snapshot.additionalAddresses);
-          expect(store.profile.firstName).toBe(snapshot.profile.firstName);
-          expect(store.profile.lastName).toBe(snapshot.profile.lastName);
-          expect(store.features).toStrictEqual(snapshot.features);
-          expect(store.todos.toJSON()).toStrictEqual(snapshot.todos);
-          expect(store.team).toBe(snapshot.team);
-        }
-      );
-
-      it.for([
-        [
-          'missing fields',
-          [
-            {
-              city: 'New York',
-              country: 'USA',
-            },
-          ],
-        ],
-        [
-          'incorrect fields',
-          [
-            {
-              street: 123,
-              city: 'New York',
-              country: 'USA',
-            },
-          ],
-        ],
-        [
-          'missing and incorrect fields',
-          [
-            {
-              street: 123,
-              country: 'USA',
-              zip: '10001',
-            },
-          ],
-        ],
-      ])('for incorrect data (%s) inside a model which is inside an array', ([, value]) => {
-        const snapshot = simpleSnapshotModifier(testSnapshot, 'additionalAddresses', [
-          {
-            street: '456 Elm St',
-            city: 'Anytown',
-            state: 'NY',
-            zip: 12345,
-            country: 'USA',
-          },
-          {
-            street: '789 Oak St',
-            city: 'Anytown',
-            state: 'NY',
-            zip: 12345,
-            country: 'USA',
-          },
-          ...value,
-        ]);
-
-        hydrateStore(testStoreModel, store, snapshot);
-
-        expect(store.name).toBe(snapshot.name);
-        expect(store.age).toBe(snapshot.age);
-        expect(store.level).toBe(snapshot.level);
-        expect(store.weight).toBe(snapshot.weight);
-        expect(store.balance).toBe(snapshot.balance);
-        expect(store.premium).toBe(snapshot.premium);
-        expect(store.birthDate).toStrictEqual(snapshotTestDate);
-        expect(store.birthDate.getTime()).toBe(snapshotTestDateMS);
-        expect(store.testNull).toBeNull();
-        expect(store.testUndefined).toBeUndefined();
-        expect(store.title).toBe(snapshot.title);
-        expect(store.description).toBe(snapshot.description);
-        expect(store.address).toStrictEqual(snapshot.address);
-        expect(store.additionalAddresses).toStrictEqual([
-          {
-            street: '456 Elm St',
-            city: 'Anytown',
-            state: 'NY',
-            zip: 12345,
-            country: 'USA',
-          },
-          {
-            street: '789 Oak St',
-            city: 'Anytown',
-            state: 'NY',
-            zip: 12345,
-            country: 'USA',
-          },
-        ]);
-        expect(store.profile.firstName).toBe(snapshot.profile.firstName);
-        expect(store.profile.lastName).toBe(snapshot.profile.lastName);
-        expect(store.features).toStrictEqual(snapshot.features);
-        expect(store.todos.toJSON()).toStrictEqual(snapshot.todos);
-        expect(store.team).toBe(snapshot.team);
-      });
-
-      it.for([
-        [
-          'missing id field',
-          {
-            text: 'Second',
-            done: false,
-          },
-        ],
-        [
-          'incorrect id type',
-          {
-            id: '2',
-            text: 'Second',
-            done: false,
-          },
-        ],
-        [
-          'missing text field',
-          {
-            id: 2,
-            done: false,
-          },
-        ],
-        [
-          'incorrect text field',
-          {
-            id: 2,
-            text: 123,
-            done: false,
-          },
-        ],
-        [
-          'missing done field',
-          {
-            id: 2,
-            text: 'Second',
-          },
-        ],
-        [
-          'incorrect done field',
-          {
-            id: 2,
-            text: 'Second',
-            done: 'false',
-          },
-        ],
-      ])('for incorrect data (%s) inside a model which is inside a map', ([, value]) => {
-        const snapshot = simpleSnapshotModifier(testSnapshot, 'todos', {
-          1: {
-            id: 1,
-            text: 'First',
-            done: false,
-          },
-          2: value,
-          3: {
-            id: 3,
-            text: 'Second',
-            done: true,
-          },
-        });
-
-        hydrateStore(testStoreModel, store, snapshot);
-
-        expect(store.name).toBe(snapshot.name);
-        expect(store.age).toBe(snapshot.age);
-        expect(store.level).toBe(snapshot.level);
-        expect(store.weight).toBe(snapshot.weight);
-        expect(store.balance).toBe(snapshot.balance);
-        expect(store.premium).toBe(snapshot.premium);
-        expect(store.birthDate).toStrictEqual(snapshotTestDate);
-        expect(store.birthDate.getTime()).toBe(snapshotTestDateMS);
-        expect(store.testNull).toBeNull();
-        expect(store.testUndefined).toBeUndefined();
-        expect(store.title).toBe(snapshot.title);
-        expect(store.description).toBe(snapshot.description);
-        expect(store.address).toStrictEqual(snapshot.address);
-        expect(store.additionalAddresses).toStrictEqual(snapshot.additionalAddresses);
-        expect(store.profile.firstName).toBe(snapshot.profile.firstName);
-        expect(store.profile.lastName).toBe(snapshot.profile.lastName);
-        expect(store.features).toStrictEqual(snapshot.features);
-        expect(store.favorites).toStrictEqual(snapshot.favorites);
-        expect(store.todos.toJSON()).toStrictEqual({
-          1: {
-            id: 1,
-            text: 'First',
-            done: false,
-          },
-          3: {
-            id: 3,
-            text: 'Second',
-            done: true,
-          },
-        });
-        expect(store.team).toBe(snapshot.team);
-      });
-
-      it('for some incorrect data inside an array', () => {
-        const snapshot = simpleSnapshotModifier(testSnapshot, 'features', [
-          'First',
-          'Second',
-          123,
-          'Third',
-          'Fourth',
-          true,
-          { a: 1, b: 2, c: 3 },
-          ['a', 'b', 'c'],
-        ]);
-
-        hydrateStore(testStoreModel, store, snapshot);
-
-        expect(store.name).toBe(snapshot.name);
-        expect(store.age).toBe(snapshot.age);
-        expect(store.level).toBe(snapshot.level);
-        expect(store.weight).toBe(snapshot.weight);
-        expect(store.balance).toBe(snapshot.balance);
-        expect(store.premium).toBe(snapshot.premium);
-        expect(store.birthDate).toStrictEqual(snapshotTestDate);
-        expect(store.birthDate.getTime()).toBe(snapshotTestDateMS);
-        expect(store.testNull).toBeNull();
-        expect(store.testUndefined).toBeUndefined();
-        expect(store.title).toBe(snapshot.title);
-        expect(store.description).toBe(snapshot.description);
-        expect(store.address).toStrictEqual(snapshot.address);
-        expect(store.additionalAddresses).toStrictEqual(snapshot.additionalAddresses);
-        expect(store.profile.firstName).toBe(snapshot.profile.firstName);
-        expect(store.profile.lastName).toBe(snapshot.profile.lastName);
-        expect(store.features).toStrictEqual(['First', 'Second', 'Third', 'Fourth']);
-        expect(store.favorites).toStrictEqual(snapshot.favorites);
-        expect(store.todos.toJSON()).toStrictEqual(snapshot.todos);
-        expect(store.team).toBe(snapshot.team);
-      });
-
-      it('for various incorrect data in the snapshot', () => {
-        const snapshot = {
-          name: 'Jane Darlene',
-          age: 25,
-          level: 120,
-          weight: 65.5,
-          balance: 2000.0,
-          birthDate: snapshotTestDateMS,
-          testNull: null,
-          testUndefined: null,
-          title: 'Some other title',
-          description: 'Some other description',
-          address: {
-            street: '123 Main St',
-            city: 'Anytown',
-            state: 'NY',
-            zip: 12345,
-          },
-          additionalAddresses: [
-            {
-              street: '456 Elm St',
-              city: 'Anytown',
-              state: 'NY',
-              zip: '12345',
-              country: 'USA',
-            },
-            {
-              street: '1234 Pine St',
-              city: 'New York',
-              state: 'NY',
-              zip: 12345,
-              country: 'USA',
-            },
-            {
-              street: '789 Oak St',
-              state: 'NY',
-              zip: 12345,
-              country: 'USA',
-            },
-          ],
-          profiles: {
-            firstName: 'Jane',
-            lastName: 'Darlene',
-          },
-          features: ['One', 'Two', 4, 'Three'],
-          favorites: [
-            { slug: 'first', postName: 'First post' },
-            { slug: 'second' },
-            { slug: 'third', postName: 'Third post', author: 'Jane Darlene' },
-          ],
-          todos: {
-            1: { id: 1, text: 'First todo', done: false },
-            2: { id: 2, text: 'Second todo', done: 'true' },
-          },
-          team: 'B',
-        };
-
-        hydrateStore(testStoreModel, store, snapshot);
-
-        expect(store.name).toBe(snapshot.name);
-        expect(store.age).toBe(snapshot.age);
-        expect(store.level).toBe(snapshot.level);
-        expect(store.weight).toBe(snapshot.weight);
-        expect(store.balance).toBe(snapshot.balance);
-        expect(store.premium).toBe(testInitialState.premium);
-        expect(store.birthDate).toStrictEqual(snapshotTestDate);
-        expect(store.birthDate.getTime()).toBe(snapshotTestDateMS);
-        expect(store.testNull).toBeNull();
-        expect(store.testUndefined).toBeUndefined();
-        expect(store.title).toBe(snapshot.title);
-        expect(store.description).toBe(snapshot.description);
-        expect(store.address).toBeNull();
-        expect(store.additionalAddresses).toStrictEqual([
-          {
-            street: '1234 Pine St',
-            city: 'New York',
-            state: 'NY',
-            zip: 12345,
-            country: 'USA',
-          },
-        ]);
-        expect(store.profile.firstName).toBe(testInitialState.profile.firstName);
-        expect(store.profile.lastName).toBe(testInitialState.profile.lastName);
-        expect(store.features).toStrictEqual(['One', 'Two', 'Three']);
-        expect(store.favorites).toStrictEqual([
-          { slug: 'first', postName: 'First post' },
-          { slug: 'third', postName: 'Third post' },
-        ]);
-        expect(store.todos.toJSON()).toStrictEqual({
-          1: { id: 1, text: 'First todo', done: false },
-        });
-        expect(store.team).toBe(snapshot.team);
-      });
+    expect(res.status).toBe('partial');
+    expect(res.recoveredPaths).toEqual([
+      '/numbers/1',
+      '/numbers/3',
+      '/todos/0/done',
+      '/todos/1',
+      '/todos/2/id',
+    ]);
+    expect(getSnapshot(store)).toEqual({
+      numbers: [1, 2, 3],
+      todos: [
+        { id: 't1', done: false },
+        { id: 't2', done: true },
+      ],
     });
   });
+
+  it('handles map types including "/" and "~" keys natively', () => {
+    const Entry = types.model('Entry', {
+      count: types.number,
+      note: types.optional(types.string, 'empty'),
+    });
+    const Store = types.model('MapStore', {
+      entries: types.map(Entry),
+      flags: types.map(types.boolean),
+    });
+
+    const store = Store.create({});
+    const res = hydrateStore(Store, store, {
+      entries: {
+        'a/b': { count: 1, note: 123 },
+        'c~d': { count: 'bad', note: 'drop-me' },
+        'e~1/f': { count: 5, note: 'valid' },
+      },
+      flags: {
+        'slash/key': true,
+        'tilde~key': 'not-bool',
+      },
+    });
+
+    expect(res.status).toBe('partial');
+    expect(res.recoveredPaths).toEqual([
+      '/entries/a~1b/note',
+      '/entries/c~0d/count',
+      '/flags/tilde~0key',
+    ]);
+    expect(getSnapshot(store)).toEqual({
+      entries: {
+        'a/b': { count: 1, note: 'empty' },
+        'e~1/f': { count: 5, note: 'valid' },
+      },
+      flags: {
+        'slash/key': true,
+      },
+    });
+  });
+
+  it('handles union types including complex object branches', () => {
+    const TextBlock = types.model('TextBlock', {
+      kind: types.literal('text'),
+      body: types.string,
+      align: types.optional(types.string, 'left'),
+    });
+    const CountBlock = types.model('CountBlock', {
+      kind: types.literal('count'),
+      value: types.number,
+    });
+    const Store = types.model('UnionStore', {
+      primitiveUnion: types.union(types.string, types.number),
+      block: types.union(TextBlock, CountBlock),
+    });
+
+    const store = Store.create({
+      primitiveUnion: 'init',
+      block: { kind: 'count', value: 0 },
+    });
+
+    const res = hydrateStore(Store, store, {
+      primitiveUnion: false,
+      block: { kind: 'text', body: 'hello', align: 42 },
+    });
+
+    expect(res.status).toBe('partial');
+    expect(res.recoveredPaths).toEqual(['/primitiveUnion', '/block/align']);
+    expect(getSnapshot(store)).toEqual({
+      primitiveUnion: 'init',
+      block: { kind: 'text', body: 'hello', align: 'left' },
+    });
+  });
+
+  it('handles recursive late types', () => {
+    const TreeNode: IAnyModelType = types.model('TreeNode', {
+      label: types.string,
+      children: types.array(types.late(() => TreeNode)),
+    });
+    const Store = types.model('LateStore', {
+      root: TreeNode,
+    });
+
+    const store = Store.create({
+      root: { label: 'root-init', children: [] },
+    });
+
+    const res = hydrateStore(Store, store, {
+      root: {
+        label: 'root',
+        children: [
+          { label: 'child-1', children: [{ label: 123, children: [] }] },
+          { label: null, children: [] },
+        ],
+      },
+    });
+
+    expect(res.status).toBe('partial');
+    expect(res.recoveredPaths).toEqual([
+      '/root/children/0/children/0/label',
+      '/root/children/1/label',
+    ]);
+    expect(getSnapshot(store)).toEqual({
+      root: {
+        label: 'root',
+        children: [{ label: 'child-1', children: [] }],
+      },
+    });
+  });
+
+  it('handles refinement and frozen types', () => {
+    const PositiveInt = types.refinement(
+      'PositiveInt',
+      types.integer,
+      (v) => typeof v === 'number' && v > 0
+    );
+    const Store = types.model('RefinementFrozenStore', {
+      positive: PositiveInt,
+      meta: types.frozen({ version: 1 }),
+    });
+
+    const store = Store.create({
+      positive: 1,
+      meta: { version: 1 },
+    });
+
+    const res = hydrateStore(Store, store, {
+      positive: -5,
+      meta: () => 'functions-are-not-frozen-serializable',
+    });
+
+    expect(res.status).toBe('partial');
+    expect(res.recoveredPaths).toEqual(['/positive', '/meta']);
+    expect(getSnapshot(store)).toEqual({
+      positive: 1,
+      meta: { version: 1 },
+    });
+  });
+
+  it('recovers dangling references when referenced items are dropped', () => {
+    const Item = types.model('Item', {
+      id: types.identifier,
+      title: types.string,
+    });
+    const Store = types.model('RefStore', {
+      items: types.array(Item),
+      selected: types.maybe(types.reference(Item)),
+      pinned: types.array(types.reference(Item)),
+    });
+
+    // Case 1: without active observer
+    const store1 = Store.create({
+      items: [{ id: '1', title: 'One' }],
+      selected: '1',
+      pinned: ['1'],
+    });
+    const res1 = hydrateStore(Store, store1, {
+      items: [
+        { id: '1', title: 123 }, // invalid title -> item '1' dropped
+        { id: '2', title: 'Two' },
+      ],
+      selected: '1', // now dangling
+      pinned: ['1', '2'], // '1' is dangling, '2' is valid
+    });
+
+    expect(res1.status).toBe('partial');
+    expect(res1.recoveredPaths).toContain('/items/0/title');
+    expect(res1.recoveredPaths).toContain('/selected');
+    expect(res1.recoveredPaths).toContain('/pinned/0');
+    expect(store1.selected).toBeUndefined();
+    expect(store1.pinned.map((p) => p.id)).toEqual(['2']);
+
+    // Case 2: with active MobX autorun observing store.selected
+    const store2 = Store.create({
+      items: [{ id: '1', title: 'One' }],
+      selected: '1',
+      pinned: [],
+    });
+    const dispose = autorun(() => {
+      void store2.selected;
+    });
+    try {
+      const res2 = hydrateStore(Store, store2, {
+        items: [{ id: '1', title: false }],
+        selected: '1',
+        pinned: [],
+      });
+      expect(res2.status).toBe('partial');
+      expect(res2.recoveredPaths).toContain('/items/0/title');
+      expect(res2.recoveredPaths).toContain('/selected');
+      expect(store2.selected).toBeUndefined();
+    } finally {
+      dispose();
+    }
+  });
+
+  it.each([null, undefined, 'corrupt', 123, []])(
+    'recovers from corrupt non-object root snapshot: %p',
+    (corruptRoot) => {
+      const Store = types.model('RootStore', {
+        name: types.string,
+        count: types.number,
+      });
+
+      const store = Store.create({ name: 'initial', count: 7 });
+      const res = hydrateStore(Store, store, corruptRoot);
+
+      expect(res).toEqual({ status: 'partial', recoveredPaths: ['/'] });
+      expect(getSnapshot(store)).toEqual({ name: 'initial', count: 7 });
+    }
+  );
 });
