@@ -13,3 +13,4 @@ yarn-error.log
 dist/
 .yalc/
 yalc.lock
+e2e/.workspaces/
