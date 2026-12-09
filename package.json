@@ -41,6 +41,9 @@
     },
     "mobx-devtools-mst": {
       "optional": true
+    },
+    "react": {
+      "optional": true
     }
   },
   "scripts": {
@@ -81,6 +84,11 @@
       "source": "./src/index.tsx",
       "types": "./dist/typescript/index.d.ts",
       "default": "./dist/module/index.js"
+    },
+    "./core": {
+      "source": "./src/core.ts",
+      "types": "./dist/typescript/core.d.ts",
+      "default": "./dist/module/core.js"
     },
     "./storage": {
       "react-native": {

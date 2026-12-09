@@ -27,6 +27,7 @@ Zero-dependency, ESM-first persistent store for **MobX-State-Tree** + **React 18
 - [Persistence Filtering](#persistence-filtering)
 - [Schema Versioning, Migrations & Partial Hydration](#schema-versioning-migrations--partial-hydration)
 - [Web Lifecycle](#web-lifecycle)
+- [Framework-Agnostic Core (`mst-persistent-store/core`)](#framework-agnostic-core-mst-persistent-storecore)
 - [API Reference](#api-reference)
 - [Upgrading from v3 to v4](#upgrading-from-v3-to-v4)
 - [License](#license)
@@ -39,13 +40,13 @@ yarn add mst-persistent-store mobx-state-tree react
 
 ### Peer Dependencies
 
-| Package                                     | Requirement  | Optional | Notes                                                                 |
-| ------------------------------------------- | ------------ | -------- | --------------------------------------------------------------------- |
-| `react`                                     | `>=18.2 <20` | No       | Supports React 18 and React 19                                        |
-| `mobx-state-tree`                           | `>=7`        | No       | Used for models, snapshots, and runtime validation                    |
-| `localforage`                               | `>=1.10`     | Yes      | Required only if using `mst-persistent-store/storage` on Web          |
-| `@react-native-async-storage/async-storage` | `>=1.20`     | Yes      | Required only if using `mst-persistent-store/storage` on React Native |
-| `mobx-devtools-mst`                         | `>=0.9`      | Yes      | Required only when `devtool` is enabled in development                |
+| Package                                     | Requirement  | Optional | Notes                                                                                                     |
+| ------------------------------------------- | ------------ | -------- | --------------------------------------------------------------------------------------------------------- |
+| `react`                                     | `>=18.2 <20` | Yes      | Required only for the root React entry (`mst-persistent-store`); optional for `mst-persistent-store/core` |
+| `mobx-state-tree`                           | `>=7`        | No       | Used for models, snapshots, and runtime validation                                                        |
+| `localforage`                               | `>=1.10`     | Yes      | Required only if using `mst-persistent-store/storage` on Web                                              |
+| `@react-native-async-storage/async-storage` | `>=1.20`     | Yes      | Required only if using `mst-persistent-store/storage` on React Native                                     |
+| `mobx-devtools-mst`                         | `>=0.9`      | Yes      | Required only when `devtool` is enabled in development                                                    |
 
 > **Note:** If you use `createWebStorage('local')` or `createJsonStorage(() => mmkv)`, you do **not** need `localforage` or `@react-native-async-storage/async-storage`.
 
@@ -370,6 +371,56 @@ createPersistentStore(RootStore, {
 - **`flushOnPageHide`** (default `true`): Automatically flushes pending debounced writes on `pagehide` and `visibilitychange` (`hidden`) events so recent mutations are not lost when a user closes or backgrounds a tab.
 - **`syncTabs`** (default `false`): Listens to `window` `'storage'` events for `storageKey` and applies updates made in other browser tabs.
 
+## Framework-Agnostic Core (`mst-persistent-store/core`)
+
+Use `mst-persistent-store/core` in **Vue**, **Svelte**, **Solid**, or **Vanilla/Node** applications with zero `react` imports:
+
+```ts
+// store.ts (Vanilla / Node / Svelte / Solid)
+import { types } from 'mobx-state-tree';
+import { createPersistentStoreCore, createWebStorage } from 'mst-persistent-store/core';
+
+const CounterStore = types
+  .model('CounterStore', {
+    count: types.optional(types.number, 0),
+  })
+  .actions((self) => ({
+    increment() {
+      self.count += 1;
+    },
+  }));
+
+export const counterCore = createPersistentStoreCore(CounterStore, {
+  storage: createWebStorage('local'),
+  storageKey: 'counter-core',
+});
+
+// Start hydration, devtools, and snapshot persistence
+const dispose = await counterCore.start();
+
+// Later on teardown:
+dispose();
+```
+
+In **Vue 3** (`mobx-vue-lite` or `onMounted` / `onUnmounted`):
+
+```ts
+import { onMounted, onUnmounted } from 'vue';
+import { counterCore } from './store';
+
+let dispose: (() => void) | undefined;
+
+onMounted(async () => {
+  dispose = await counterCore.start();
+});
+
+onUnmounted(() => {
+  dispose?.();
+});
+```
+
+`createPersistentStoreCore(store, options)` returns `{ store, start, rehydrate, flush, clearStorage, getHydrationStatus, subscribeHydrationStatus, hydrationPromise }`.
+
 ## API Reference
 
 ### `createPersistentStore(store, options)`
@@ -398,8 +449,8 @@ Returns `readonly [PersistentStoreProvider, usePersistentStore, control]`.
 
 ### Exported Symbols
 
-- **Functions & Classes**: `createPersistentStore` (named & default), `createJsonStorage`, `createWebStorage`, `StorageParseError`
-- **Subpath Export**: `mst-persistent-store/storage` (`defaultStorage`)
+- **Functions & Classes**: `createPersistentStore` (named & default), `createPersistentStoreCore` (`mst-persistent-store/core`), `createJsonStorage`, `createWebStorage`, `StorageParseError`, `hydrateStore` (`mst-persistent-store/core`)
+- **Subpath Exports**: `mst-persistent-store/core`, `mst-persistent-store/storage` (`defaultStorage`)
 - **Types**: `StorageOptions`, `RawStringStorage`, `JsonStorageOptions`, `PartialDeep`, `CreatePersistentStoreOptions`, `PersistentStoreProviderProps`, `PersistentStoreControl`, `HydrationStatus`, `HydrationStatusSnapshot`, `HydrationMeta`, `HydrationErrorContext`
 
 ## Upgrading from v3 to v4
