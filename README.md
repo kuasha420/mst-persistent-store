@@ -24,15 +24,17 @@ A factory to easily create Persistent Mobx State Tree Store Provider and consume
 
 `yarn add mst-persistent-store`
 
+Supports `React >=18.2 <20` (React 18 and React 19) and `mobx-state-tree >=5`.
+
 `@react-native-async-storage/async-storage` and `localforage` are optional peer dependencies. You can use any storage you want by passing the storage object to the factory. But if you want to use the default storage, you need to install one of them. See [Usage](#usage) and [Custom Storage Backend](#custom-storage-backend) for more info about how to use default or custom storage.
 
 ### For React
 
-`yarn add react@^19 mobx-state-tree localforage`
+`yarn add mobx-state-tree localforage`
 
 ### For React Native
 
-`yarn add react@^19 mobx-state-tree @react-native-async-storage/async-storage`
+`yarn add mobx-state-tree @react-native-async-storage/async-storage`
 
 ## Usage
 

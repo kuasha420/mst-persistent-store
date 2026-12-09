@@ -1,6 +1,6 @@
 {
   "name": "mst-persistent-store",
-  "version": "3.2.0",
+  "version": "3.1.1",
   "description": "Mobx State Tree Persistant Store Provider Component and Consumer Hook writen in TypeScript",
   "type": "module",
   "main": "./dist/module/index.js",

@@ -53,3 +53,5 @@ jobs:
         run: yarn type-check
       - name: Run Tests
         run: yarn test
+      - name: Build package
+        run: yarn prepare
