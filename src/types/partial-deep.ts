@@ -1,3 +1,13 @@
-export type PartialDeep<T> = {
-  [P in keyof T]?: T[P] extends object ? PartialDeep<T[P]> : T[P];
-};
+type BuiltIn =
+  | Date
+  | RegExp
+  | ((...args: never[]) => unknown)
+  | readonly unknown[]
+  | ReadonlyMap<unknown, unknown>
+  | ReadonlySet<unknown>;
+
+export type PartialDeep<T> = T extends BuiltIn
+  ? T
+  : T extends object
+    ? { [P in keyof T]?: PartialDeep<T[P]> }
+    : T;

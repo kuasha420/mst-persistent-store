@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import deepObjectOverride from '../deep-object-override';
+import deepObjectOverride, {
+  applyDisallowListForWrite,
+  deepMergeSnapshot,
+} from '../deep-object-override';
 
 describe('deepObjectOverride', () => {
   const original = {
@@ -214,5 +217,92 @@ describe('deepObjectOverride', () => {
     };
     const result = deepObjectOverride(original, overrides);
     expect(result).toEqual(expected);
+  });
+
+  it('applies disallowed keys even when missing or undefined on original without mutating original', () => {
+    const partialOriginal: Record<string, unknown> = {
+      string: 'keep',
+      missingUndefined: undefined,
+    };
+    const overrides = {
+      missingUndefined: 'default',
+      addedNested: { flag: false },
+    };
+
+    const result = deepObjectOverride(partialOriginal, overrides);
+    expect(result).toEqual({
+      string: 'keep',
+      missingUndefined: 'default',
+      addedNested: { flag: false },
+    });
+    expect(partialOriginal).toEqual({
+      string: 'keep',
+      missingUndefined: undefined,
+    });
+    expect('addedNested' in partialOriginal).toBe(false);
+  });
+});
+
+describe('applyDisallowListForWrite', () => {
+  it('returns the snapshot as-is when disallowList is omitted', () => {
+    const snapshot = { a: 1, b: { c: 2 } };
+    expect(applyDisallowListForWrite(snapshot)).toBe(snapshot);
+  });
+
+  it('strips disallowed leaf keys and empty-object subtrees without mutating snapshot', () => {
+    const snapshot = {
+      user: { name: 'Alice', token: 'secret-jwt' },
+      transient: { loading: true, error: 'boom' },
+      count: 10,
+    };
+
+    const result = applyDisallowListForWrite(snapshot, {
+      user: { token: '' },
+      transient: {},
+    });
+
+    expect(result).toEqual({
+      user: { name: 'Alice' },
+      count: 10,
+    });
+    expect(snapshot).toEqual({
+      user: { name: 'Alice', token: 'secret-jwt' },
+      transient: { loading: true, error: 'boom' },
+      count: 10,
+    });
+  });
+});
+
+describe('deepMergeSnapshot', () => {
+  it('merges partial snapshot over base without mutating either input', () => {
+    const base = {
+      user: { name: 'Default', role: 'guest' },
+      settings: { theme: 'light', notifications: true },
+      count: 0,
+    };
+    const partial = {
+      user: { name: 'Alice' },
+      settings: {},
+      count: 5,
+    };
+
+    const result = deepMergeSnapshot(base, partial);
+
+    expect(result).toEqual({
+      user: { name: 'Alice', role: 'guest' },
+      settings: { theme: 'light', notifications: true },
+      count: 5,
+    });
+    expect(base.user.name).toBe('Default');
+    expect(base.count).toBe(0);
+  });
+
+  it('adds nested objects from partial when missing on base', () => {
+    const base: Record<string, unknown> = { count: 1 };
+    const partial = { extra: { enabled: true } };
+
+    const result = deepMergeSnapshot(base, partial);
+    expect(result).toEqual({ count: 1, extra: { enabled: true } });
+    expect('extra' in base).toBe(false);
   });
 });
