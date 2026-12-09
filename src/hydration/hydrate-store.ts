@@ -85,6 +85,27 @@ const getCollectionChildType = (
   return childType;
 };
 
+const hasReferenceBranch = (type: IAnyType, visited = new Set<IAnyType>()): boolean => {
+  const unwrapped = unwrapLateType(type);
+  if (visited.has(unwrapped)) {
+    return false;
+  }
+  visited.add(unwrapped);
+  if (isReferenceType(unwrapped)) {
+    return true;
+  }
+  if (isUnionType(unwrapped) || isOptionalType(unwrapped)) {
+    const subTypes = (unwrapped as TypeWithSubTypes).getSubTypes?.();
+    if (Array.isArray(subTypes)) {
+      return subTypes.some((branch) => hasReferenceBranch(branch, visited));
+    }
+    if (subTypes) {
+      return hasReferenceBranch(subTypes, visited);
+    }
+  }
+  return false;
+};
+
 const sanitizeUnion = (
   ctx: SanitizeContext,
   type: IAnyType,
@@ -93,6 +114,10 @@ const sanitizeUnion = (
   hasFallback: boolean,
   path: string
 ): unknown => {
+  if (!ctx.hasReferences && hasReferenceBranch(type)) {
+    ctx.hasReferences = true;
+  }
+
   if (isTypeValid(type, value)) {
     return value;
   }
@@ -358,6 +383,34 @@ const cleanDanglingReferencesInSnapshot = <T extends IAnyModelType>(
     return { value, changed: false };
   }
 
+  if (isOptionalType(currentType) && !isFrozenType(currentType)) {
+    if (isUnionType(currentType)) {
+      const branches = (currentType as TypeWithSubTypes).getSubTypes?.();
+      if (Array.isArray(branches)) {
+        for (const branch of branches) {
+          if (isReferenceType(unwrapLateType(branch))) {
+            if (value !== undefined && value !== null && tryResolve(store, path) === undefined) {
+              recoveredPaths.push(path || '/');
+              return { value: getReferenceFallback(currentType, fallback), changed: true };
+            }
+          }
+        }
+      }
+    }
+    const inner = (currentType as TypeWithSubTypes).getSubTypes?.();
+    if (inner && !Array.isArray(inner)) {
+      return cleanDanglingReferencesInSnapshot(
+        store,
+        inner,
+        value,
+        fallback,
+        path,
+        childTypeCache,
+        recoveredPaths
+      );
+    }
+  }
+
   if (isArrayType(currentType) && Array.isArray(value)) {
     const itemType = getCollectionChildType(currentType, 'array', childTypeCache);
     const unwrappedItem = unwrapLateType(itemType);
@@ -436,7 +489,10 @@ const cleanDanglingReferencesInSnapshot = <T extends IAnyModelType>(
     const fallbackObj = isPlainObject(fallback) ? fallback : undefined;
     let changed = false;
     const nextObj: Record<string, unknown> = { ...value };
-    const properties = currentType.properties as Record<string, IAnyType>;
+    const properties = currentType.properties as Record<string, IAnyType> | undefined;
+    if (!properties) {
+      return { value, changed: false };
+    }
     for (const [propName, propType] of Object.entries(properties)) {
       if (!Object.prototype.hasOwnProperty.call(value, propName)) {
         continue;
@@ -457,34 +513,6 @@ const cleanDanglingReferencesInSnapshot = <T extends IAnyModelType>(
       }
     }
     return { value: changed ? nextObj : value, changed };
-  }
-
-  if (isOptionalType(currentType) && !isFrozenType(currentType)) {
-    if (isUnionType(currentType)) {
-      const branches = (currentType as TypeWithSubTypes).getSubTypes?.();
-      if (Array.isArray(branches)) {
-        for (const branch of branches) {
-          if (isReferenceType(unwrapLateType(branch))) {
-            if (value !== undefined && value !== null && tryResolve(store, path) === undefined) {
-              recoveredPaths.push(path || '/');
-              return { value: getReferenceFallback(currentType, fallback), changed: true };
-            }
-          }
-        }
-      }
-    }
-    const inner = (currentType as TypeWithSubTypes).getSubTypes?.();
-    if (inner && !Array.isArray(inner)) {
-      return cleanDanglingReferencesInSnapshot(
-        store,
-        inner,
-        value,
-        fallback,
-        path,
-        childTypeCache,
-        recoveredPaths
-      );
-    }
   }
 
   return { value, changed: false };

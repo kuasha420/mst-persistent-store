@@ -451,6 +451,70 @@ describe('hydrateStore', () => {
     }
   });
 
+  it('recovers from dangling references when store also has types.optional(NestedModel, {})', () => {
+    const Item = types.model('Item', {
+      id: types.identifier,
+      title: types.string,
+    });
+    const NestedSettings = types.model('NestedSettings', {
+      theme: types.optional(types.string, 'light'),
+    });
+    const Store = types.model('NestedOptionalRefStore', {
+      items: types.array(Item),
+      selected: types.maybe(types.reference(Item)),
+      settings: types.optional(NestedSettings, {}),
+    });
+
+    const store = Store.create({
+      items: [{ id: '1', title: 'One' }],
+      selected: '1',
+    });
+
+    const res = hydrateStore(Store, store, {
+      items: [
+        { id: '1', title: 123 }, // invalid title -> item '1' dropped
+        { id: '2', title: 'Two' },
+      ],
+      selected: '1', // now dangling
+      settings: { theme: 'dark' },
+    });
+
+    expect(res.status).toBe('partial');
+    expect(res.recoveredPaths).toContain('/items/0/title');
+    expect(res.recoveredPaths).toContain('/selected');
+    expect(store.selected).toBeUndefined();
+    expect(store.settings.theme).toBe('dark');
+  });
+
+  it('cleans up dangling reference when types.maybeNull(types.reference(...)) is the only reference field', () => {
+    const Item = types.model('Item', {
+      id: types.identifier,
+      title: types.string,
+    });
+    const Store = types.model('MaybeNullOnlyRefStore', {
+      items: types.array(Item),
+      selected: types.maybeNull(types.reference(Item)),
+    });
+
+    const store = Store.create({
+      items: [{ id: '1', title: 'One' }],
+      selected: '1',
+    });
+
+    const res = hydrateStore(Store, store, {
+      items: [
+        { id: '1', title: 123 }, // invalid title -> item '1' dropped
+        { id: '2', title: 'Two' },
+      ],
+      selected: '1', // now dangling
+    });
+
+    expect(res.status).toBe('partial');
+    expect(res.recoveredPaths).toContain('/items/0/title');
+    expect(res.recoveredPaths).toContain('/selected');
+    expect(store.selected).toBeNull();
+  });
+
   it.each([null, undefined, 'corrupt', 123, []])(
     'recovers from corrupt non-object root snapshot: %p',
     (corruptRoot) => {
