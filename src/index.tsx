@@ -6,11 +6,10 @@ import {
   createHydrationStatusStore,
   createPersistenceSession,
   createStoreInstance,
-  type PersistenceConfig,
+  resolvePersistenceConfig,
 } from './persistence';
 import type { PersistentStoreControl, PersistentStoreProviderProps } from './react-types';
 import type { CreatePersistentStoreOptions, HydrationStatusSnapshot } from './types';
-import isDev from './utils/is-dev';
 
 export { createJsonStorage, createWebStorage, StorageParseError } from './storage/json-storage';
 export type { JsonStorageOptions, RawStringStorage, StorageOptions } from './storage/json-storage';
@@ -35,48 +34,10 @@ export function createPersistentStore<T extends IAnyModelType>(
   store: T,
   options: CreatePersistentStoreOptions<T>
 ) {
-  const isDevelopmentMode = isDev();
-  const {
-    storage,
-    init,
-    disallowList,
-    partialize,
-    storageKey = 'persistentStore',
-    writeDelay = 1500,
-    logging = isDevelopmentMode,
-    devtool = isDevelopmentMode,
-    partialHydration = true,
-    version,
-    migrate,
-    onHydrate,
-    onHydrationError,
-    clearStorageOnError = false,
-    skipHydration = false,
-    flushOnPageHide = true,
-    syncTabs = false,
-  } = options;
-
-  const config: PersistenceConfig<T> = {
-    storage,
-    storageKey,
-    writeDelay,
-    logging,
-    devtool,
-    partialHydration,
-    clearStorageOnError,
-    skipHydration,
-    flushOnPageHide,
-    syncTabs,
-    disallowList,
-    partialize,
-    version,
-    migrate,
-    onHydrate,
-    onHydrationError,
-  };
+  const config = resolvePersistenceConfig(options);
 
   const PersistentStoreContext = createContext<Instance<T> | null>(null);
-  const singletonStore = createStoreInstance(store, init, disallowList);
+  const singletonStore = createStoreInstance(store, options.init, options.disallowList);
   const singletonStatusStore = createHydrationStatusStore();
   const singletonSession = createPersistenceSession(
     store,
@@ -86,7 +47,7 @@ export function createPersistentStore<T extends IAnyModelType>(
   );
 
   let resolveInitialHydration: (() => void) | null = null;
-  const initialHydrationPromise = skipHydration
+  const initialHydrationPromise = config.skipHydration
     ? Promise.resolve()
     : new Promise<void>((resolve) => {
         resolveInitialHydration = resolve;
@@ -129,7 +90,7 @@ export function createPersistentStore<T extends IAnyModelType>(
       if (initialSnapshot === undefined) {
         return null;
       }
-      const isolatedStore = createStoreInstance(store, initialSnapshot, disallowList);
+      const isolatedStore = createStoreInstance(store, initialSnapshot, options.disallowList);
       const isolatedStatusStore = createHydrationStatusStore();
       const isolatedSession = createPersistenceSession(
         store,
@@ -161,7 +122,7 @@ export function createPersistentStore<T extends IAnyModelType>(
       const isCancelled = () => disposed;
 
       const setup = async () => {
-        if (!skipHydration) {
+        if (!config.skipHydration) {
           await activeSession.hydrate(isCancelled);
           if (isCancelled()) {
             return;
@@ -175,7 +136,7 @@ export function createPersistentStore<T extends IAnyModelType>(
 
         disposeSubscription = activeSession.subscribe();
 
-        if (!skipHydration && isSingleton) {
+        if (!config.skipHydration && isSingleton) {
           resolveInitialHydration?.();
           resolveInitialHydration = null;
         }

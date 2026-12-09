@@ -3,10 +3,9 @@ import {
   createHydrationStatusStore,
   createPersistenceSession,
   createStoreInstance,
-  type PersistenceConfig,
+  resolvePersistenceConfig,
 } from './persistence';
 import type { CreatePersistentStoreOptions, HydrationStatusSnapshot } from './types';
-import isDev from './utils/is-dev';
 
 export { default as hydrateStore } from './hydration/hydrate-store';
 export type { HydrateStoreOptions, HydrateStoreResult } from './hydration/hydrate-store';
@@ -71,52 +70,14 @@ export function createPersistentStoreCore<T extends IAnyModelType>(
   store: T,
   options: CreatePersistentStoreOptions<T>
 ): PersistentStoreCore<T> {
-  const isDevelopmentMode = isDev();
-  const {
-    storage,
-    init,
-    disallowList,
-    partialize,
-    storageKey = 'persistentStore',
-    writeDelay = 1500,
-    logging = isDevelopmentMode,
-    devtool = isDevelopmentMode,
-    partialHydration = true,
-    version,
-    migrate,
-    onHydrate,
-    onHydrationError,
-    clearStorageOnError = false,
-    skipHydration = false,
-    flushOnPageHide = true,
-    syncTabs = false,
-  } = options;
+  const config = resolvePersistenceConfig(options);
 
-  const config: PersistenceConfig<T> = {
-    storage,
-    storageKey,
-    writeDelay,
-    logging,
-    devtool,
-    partialHydration,
-    clearStorageOnError,
-    skipHydration,
-    flushOnPageHide,
-    syncTabs,
-    disallowList,
-    partialize,
-    version,
-    migrate,
-    onHydrate,
-    onHydrationError,
-  };
-
-  const storeInstance = createStoreInstance(store, init, disallowList);
+  const storeInstance = createStoreInstance(store, options.init, options.disallowList);
   const statusStore = createHydrationStatusStore();
   const session = createPersistenceSession(store, storeInstance, config, statusStore);
 
   let resolveInitialHydration: (() => void) | null = null;
-  const initialHydrationPromise = skipHydration
+  const initialHydrationPromise = config.skipHydration
     ? Promise.resolve()
     : new Promise<void>((resolve) => {
         resolveInitialHydration = resolve;
@@ -137,7 +98,7 @@ export function createPersistentStoreCore<T extends IAnyModelType>(
       }
     };
 
-    if (!skipHydration) {
+    if (!config.skipHydration) {
       await session.hydrate(isCancelled);
       if (isCancelled()) {
         resolveInitialHydration?.();
@@ -148,7 +109,7 @@ export function createPersistentStoreCore<T extends IAnyModelType>(
 
     await session.enableDevtool(isCancelled);
     if (isCancelled()) {
-      if (!skipHydration) {
+      if (!config.skipHydration) {
         resolveInitialHydration?.();
         resolveInitialHydration = null;
       }
@@ -157,7 +118,7 @@ export function createPersistentStoreCore<T extends IAnyModelType>(
 
     teardown.push(session.subscribe());
 
-    if (!skipHydration) {
+    if (!config.skipHydration) {
       resolveInitialHydration?.();
       resolveInitialHydration = null;
     }

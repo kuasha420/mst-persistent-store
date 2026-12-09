@@ -9,6 +9,7 @@ import {
 import hydrateStore, { type HydrateStoreResult } from './hydration/hydrate-store';
 import type { StorageOptions } from './storage/json-storage';
 import type {
+  CreatePersistentStoreOptions,
   HydrationErrorContext,
   HydrationMeta,
   HydrationStatus,
@@ -18,6 +19,7 @@ import type { PartialDeep } from './types/partial-deep';
 import createLogger from './utils/create-logger';
 import { debounce } from './utils/debounce';
 import deepObjectOverride, { applyDisallowListForWrite } from './utils/deep-object-override';
+import isDev from './utils/is-dev';
 
 export const VERSION_ENVELOPE_KEY = '__mstPersistentStoreVersion';
 
@@ -39,6 +41,68 @@ export interface PersistenceConfig<T extends IAnyModelType> {
   onHydrate?: (store: Instance<T>, meta: HydrationMeta) => void | Promise<void>;
   onHydrationError?: (error: unknown, context: HydrationErrorContext) => void;
 }
+
+class HydrationPhaseError extends Error {
+  readonly phase: HydrationErrorContext['phase'];
+  readonly persistedVersion: number | undefined;
+  readonly originalError: unknown;
+
+  constructor(
+    message: string,
+    phase: HydrationErrorContext['phase'],
+    persistedVersion: number | undefined,
+    originalError: unknown
+  ) {
+    super(message, { cause: originalError });
+    this.name = 'HydrationPhaseError';
+    this.phase = phase;
+    this.persistedVersion = persistedVersion;
+    this.originalError = originalError;
+  }
+}
+
+export const resolvePersistenceConfig = <T extends IAnyModelType>(
+  options: CreatePersistentStoreOptions<T>
+): PersistenceConfig<T> => {
+  const isDevelopmentMode = isDev();
+  const {
+    storage,
+    disallowList,
+    partialize,
+    storageKey = 'persistentStore',
+    writeDelay = 1500,
+    logging = isDevelopmentMode,
+    devtool = isDevelopmentMode,
+    partialHydration = true,
+    version,
+    migrate,
+    onHydrate,
+    onHydrationError,
+    clearStorageOnError = false,
+    skipHydration = false,
+    flushOnPageHide = true,
+    syncTabs = false,
+  } = options;
+
+  return {
+    storage,
+    storageKey,
+    writeDelay,
+    logging,
+    devtool,
+    partialHydration,
+    clearStorageOnError,
+    skipHydration,
+    flushOnPageHide,
+    syncTabs,
+    disallowList,
+    partialize,
+    version,
+    migrate,
+    onHydrate,
+    onHydrationError,
+  };
+};
 
 export interface HydrationStatusStore {
   getSnapshot: () => HydrationStatusSnapshot;
@@ -221,11 +285,7 @@ export const createPersistenceSession = <T extends IAnyModelType>(
       try {
         candidate = await migrate(candidate, persistedVersion);
       } catch (error) {
-        throw Object.assign(new Error('Migration failed', { cause: error }), {
-          __phase: 'migrate' as const,
-          __persistedVersion: persistedVersion,
-          __originalError: error,
-        });
+        throw new HydrationPhaseError('Migration failed', 'migrate', persistedVersion, error);
       }
     }
 
@@ -245,11 +305,7 @@ export const createPersistenceSession = <T extends IAnyModelType>(
       isApplyingExternalSnapshot = true;
       result = hydrateStore(model, mstStore, candidate, { partialHydration });
     } catch (error) {
-      throw Object.assign(new Error('Hydration failed', { cause: error }), {
-        __phase: 'hydrate' as const,
-        __persistedVersion: persistedVersion,
-        __originalError: error,
-      });
+      throw new HydrationPhaseError('Hydration failed', 'hydrate', persistedVersion, error);
     } finally {
       isApplyingExternalSnapshot = false;
     }
@@ -296,14 +352,10 @@ export const createPersistenceSession = <T extends IAnyModelType>(
         return;
       }
 
-      const tagged = caught as {
-        __phase?: HydrationErrorContext['phase'];
-        __persistedVersion?: number;
-        __originalError?: unknown;
-      };
-      const resolvedPhase = tagged.__phase ?? phase;
-      const resolvedVersion = tagged.__persistedVersion ?? persistedVersion;
-      const originalError = tagged.__originalError !== undefined ? tagged.__originalError : caught;
+      const isPhaseError = caught instanceof HydrationPhaseError;
+      const resolvedPhase = isPhaseError ? caught.phase : phase;
+      const resolvedVersion = isPhaseError ? caught.persistedVersion : persistedVersion;
+      const originalError = isPhaseError ? caught.originalError : caught;
 
       statusStore.setStatus('error', originalError);
       logger('Failed to hydrate store from storage.', originalError);
