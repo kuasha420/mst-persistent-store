@@ -160,7 +160,8 @@ export const createPersistenceSession = <T extends IAnyModelType>(
 
     try {
       const result = storage.setItem(storageKey, payload);
-      const writePromise = Promise.resolve(result)
+      const writePromise: Promise<void> = Promise.resolve(result)
+        .then(() => undefined)
         .catch((error) => {
           if (inFlightWrite === writePromise) {
             lastPersistedJson = null;

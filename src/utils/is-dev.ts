@@ -1,19 +1,18 @@
+declare const __DEV__: boolean | undefined;
+declare const process: { env?: { NODE_ENV?: string } } | undefined;
+
 const isDev = (): boolean => {
   try {
-    const devFlag = (globalThis as { __DEV__?: unknown }).__DEV__;
-    if (typeof devFlag === 'boolean') {
-      return devFlag;
+    if (typeof __DEV__ === 'boolean') {
+      return __DEV__;
     }
 
-    const nodeEnv = (globalThis as { process?: { env?: { NODE_ENV?: unknown } } }).process?.env
-      ?.NODE_ENV;
-    if (typeof nodeEnv === 'string' && nodeEnv.length > 0) {
-      return nodeEnv === 'development';
-    }
-
-    const mode = (import.meta as { env?: { MODE?: unknown } }).env?.MODE;
-    if (typeof mode === 'string' && mode.length > 0) {
-      return mode === 'development';
+    if (
+      typeof process !== 'undefined' &&
+      typeof process?.env?.NODE_ENV === 'string' &&
+      process.env.NODE_ENV.length > 0
+    ) {
+      return process.env.NODE_ENV === 'development';
     }
 
     return false;

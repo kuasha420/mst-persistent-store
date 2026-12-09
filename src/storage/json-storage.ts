@@ -1,13 +1,13 @@
 export interface StorageOptions {
-  setItem: (key: string, value: unknown) => Promise<void> | void;
+  setItem: (key: string, value: unknown) => Promise<unknown> | unknown;
   getItem: (key: string) => Promise<unknown | null> | unknown | null;
-  removeItem: (key: string) => Promise<void> | void;
+  removeItem: (key: string) => Promise<unknown> | unknown;
 }
 
 export interface RawStringStorage {
   getItem: (key: string) => string | null | undefined | Promise<string | null | undefined>;
-  setItem: (key: string, value: string) => void | Promise<void>;
-  removeItem: (key: string) => void | Promise<void>;
+  setItem: (key: string, value: string) => unknown | Promise<unknown>;
+  removeItem: (key: string) => unknown | Promise<unknown>;
 }
 
 export interface JsonStorageOptions {

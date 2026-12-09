@@ -31,12 +31,35 @@ describe('isDev', () => {
 
         g.process.env.NODE_ENV = 'production';
         expect(isDev()).toBe(false);
+
+        g.process.env.NODE_ENV = '';
+        expect(isDev()).toBe(false);
       }
     } finally {
       if (origDev !== undefined) {
         g.__DEV__ = origDev;
       }
       if (g.process?.env) {
+        g.process.env.NODE_ENV = origEnv;
+      }
+    }
+  });
+
+  it('returns false when neither __DEV__ nor process.env.NODE_ENV is set', () => {
+    const g = globalThis as { __DEV__?: unknown; process?: { env?: { NODE_ENV?: string } } };
+    const origDev = g.__DEV__;
+    const origEnv = g.process?.env?.NODE_ENV;
+    try {
+      delete g.__DEV__;
+      if (g.process?.env) {
+        delete g.process.env.NODE_ENV;
+      }
+      expect(isDev()).toBe(false);
+    } finally {
+      if (origDev !== undefined) {
+        g.__DEV__ = origDev;
+      }
+      if (g.process?.env && origEnv !== undefined) {
         g.process.env.NODE_ENV = origEnv;
       }
     }

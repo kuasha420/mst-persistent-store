@@ -1,5 +1,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { StorageParseError } from './json-storage';
+import { StorageParseError, type StorageOptions } from './json-storage';
+
+export { createJsonStorage, createWebStorage, StorageParseError } from './json-storage';
+export type { JsonStorageOptions, RawStringStorage, StorageOptions } from './json-storage';
 
 const getItem = async (key: string) => {
   const item = await AsyncStorage.getItem(key);
@@ -19,7 +22,7 @@ const setItem = (key: string, value: unknown) => AsyncStorage.setItem(key, JSON.
 
 const removeItem = (key: string) => AsyncStorage.removeItem(key);
 
-const defaultStorage = {
+const defaultStorage: StorageOptions = {
   getItem,
   setItem,
   removeItem,
