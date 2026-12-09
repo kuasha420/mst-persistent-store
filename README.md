@@ -30,6 +30,7 @@ Zero-dependency, ESM-first persistent store for **MobX-State-Tree** + **React 18
 - [Framework-Agnostic Core (`mst-persistent-store/core`)](#framework-agnostic-core-mst-persistent-storecore)
 - [API Reference](#api-reference)
 - [Upgrading from v3 to v4](#upgrading-from-v3-to-v4)
+- [AI Agent Skills](#ai-agent-skills)
 - [License](#license)
 
 ## Installation
@@ -598,6 +599,34 @@ Returns `readonly [PersistentStoreProvider, usePersistentStore, control]`.
 6. **`mobx-devtools-mst` moved to optional `peerDependencies`**: It is no longer bundled as a runtime dependency. Install `mobx-devtools-mst` in your app if you rely on `devtool: true`.
 7. **`clearStorageOnError` defaults to `false`**: In v3, hydration errors cleared stored data by default. In v4, stored data is preserved by default unless you set `clearStorageOnError: true`.
 8. **Versioned migrations & `onHydrate` metadata**: `onHydrate(store, meta)` now receives `meta: { isPartial, persistedVersion? }`. If you enable `version`, existing unversioned v3 snapshots are passed to `migrate(persisted, fromVersion)` with `fromVersion = 0`.
+
+## AI Agent Skills
+
+This repository ships official [Agent Skills](https://agentskills.io/) for AI coding assistants (Claude Code, Codex, Cursor, Antigravity, etc.).
+
+### Install
+
+```bash
+npx skills add kuasha420/mst-persistent-store
+```
+
+### Included Skills
+
+| Skill                          | Invocation                                     | Purpose                                                                                             |
+| ------------------------------ | ---------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `mst-persistent-store`         | Model-invocable (auto)                         | Active-codebase guidance for v4 APIs, hydration, SSR, multi-tab sync, React 19, RN, Expo, and core  |
+| `mst-persistent-store-install` | User-invoked (`/mst-persistent-store-install`) | One-off setup wizard to inspect your stack, install peers, scaffold store/provider, and verify      |
+| `mst-persistent-store-migrate` | User-invoked (`/mst-persistent-store-migrate`) | One-off upgrade guide from v1/v2/v3 to v4.0.0 (options object, `control`, ESM, storage, migrations) |
+
+### Starter Prompts
+
+Paste any of these directly into your AI coding agent:
+
+- `/mst-persistent-store-install Set up mst-persistent-store v4 in this Next.js App Router project with localStorage and a hydration fallback.`
+- `/mst-persistent-store-migrate Upgrade our mst-persistent-store v3 setup to v4.0.0 and replace our manual hydrated flag with control.useHydrationStatus().`
+- `Add version: 2 and an async migrate() function to our RootStore so legacy v3 snapshots upgrade cleanly.`
+- `Configure Expo Web persistence with createJsonStorage(() => AsyncStorage) so we don't pull in localforage.`
+- `Set up a framework-agnostic persistent store using mst-persistent-store/core in our Vue 3 app.`
 
 ## License
 
