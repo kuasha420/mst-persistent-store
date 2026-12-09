@@ -162,7 +162,9 @@ export const createPersistenceSession = <T extends IAnyModelType>(
       const result = storage.setItem(storageKey, payload);
       const writePromise = Promise.resolve(result)
         .catch((error) => {
-          lastPersistedJson = null;
+          if (inFlightWrite === writePromise) {
+            lastPersistedJson = null;
+          }
           logger('Failed to save snapshot to storage', error);
         })
         .finally(() => {
@@ -338,6 +340,7 @@ export const createPersistenceSession = <T extends IAnyModelType>(
   };
 
   const subscribe = (): (() => void) => {
+    let subscribed = true;
     const disposeSnapshot = onSnapshot(mstStore, (snapshot) => {
       if (isApplyingExternalSnapshot) {
         return;
@@ -361,10 +364,12 @@ export const createPersistenceSession = <T extends IAnyModelType>(
         return;
       }
 
+      saveSnapshot.cancel();
+
       void (async () => {
         try {
           const parsed: unknown = JSON.parse(event.newValue as string);
-          await applyHydrationData(parsed);
+          await applyHydrationData(parsed, () => !subscribed);
         } catch (error) {
           logger('Failed to sync snapshot from storage event', error);
         }
@@ -383,6 +388,7 @@ export const createPersistenceSession = <T extends IAnyModelType>(
     }
 
     return () => {
+      subscribed = false;
       saveSnapshot.flush();
       disposeSnapshot();
 

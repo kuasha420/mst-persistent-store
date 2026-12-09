@@ -595,4 +595,138 @@ describe('createPersistentStore v4', () => {
     await new Promise((resolve) => setTimeout(resolve, 15));
     expect(storage.setItem).not.toHaveBeenCalled();
   });
+
+  it('cancels a pending debounced local write when a cross-tab storage event arrives', async () => {
+    const { storage } = createMockStorage({ count: 1, ephemeral: 'init-ephemeral' });
+
+    const [PersistentStoreProvider, , control] = createPersistentStore(RootStore, {
+      storage,
+      init: initialSnapshot,
+      syncTabs: true,
+      writeDelay: 80,
+      devtool: false,
+      logging: false,
+    });
+
+    render(<PersistentStoreProvider />);
+    await control.hydrationPromise;
+    expect(control.store.count).toBe(1);
+
+    act(() => {
+      control.store.setCount(10);
+    });
+    expect(storage.setItem).not.toHaveBeenCalled();
+
+    const event = new StorageEvent('storage', {
+      key: 'persistentStore',
+      newValue: JSON.stringify({ count: 77, ephemeral: 'remote' }),
+    });
+
+    act(() => {
+      window.dispatchEvent(event);
+    });
+
+    await waitFor(() => expect(control.store.count).toBe(77));
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    expect(storage.setItem).not.toHaveBeenCalled();
+    expect(control.store.count).toBe(77);
+  });
+
+  it('ignores an in-flight cross-tab storage event migration after unmount', async () => {
+    const { storage } = createMockStorage(null);
+    let resolveMigration!: (value: RootStoreSnapshot) => void;
+    const migrate = vi.fn(
+      () =>
+        new Promise<RootStoreSnapshot>((resolve) => {
+          resolveMigration = resolve;
+        })
+    );
+
+    const [PersistentStoreProvider, , control] = createPersistentStore(RootStore, {
+      storage,
+      init: initialSnapshot,
+      syncTabs: true,
+      version: 2,
+      migrate,
+      writeDelay: 0,
+      devtool: false,
+      logging: false,
+    });
+
+    const { unmount } = render(<PersistentStoreProvider />);
+    await control.hydrationPromise;
+    expect(control.store.count).toBe(0);
+
+    const event = new StorageEvent('storage', {
+      key: 'persistentStore',
+      newValue: JSON.stringify({
+        __mstPersistentStoreVersion: 1,
+        snapshot: { count: 99, ephemeral: 'remote' },
+      }),
+    });
+
+    act(() => {
+      window.dispatchEvent(event);
+    });
+
+    await waitFor(() => expect(migrate).toHaveBeenCalledTimes(1));
+
+    unmount();
+    resolveMigration({ count: 99, ephemeral: 'remote' });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(control.store.count).toBe(0);
+    expect(control.store.ephemeral).toBe('init-ephemeral');
+  });
+
+  it('does not clear lastPersistedJson when an older in-flight write rejects after a newer write succeeds', async () => {
+    let rejectFirstWrite!: (error: Error) => void;
+    const setItem = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise<void>((_resolve, reject) => {
+            rejectFirstWrite = reject;
+          })
+      )
+      .mockImplementation(async () => undefined);
+
+    const storage: StorageOptions = {
+      getItem: vi.fn(async () => null),
+      setItem,
+      removeItem: vi.fn(async () => undefined),
+    };
+
+    const [PersistentStoreProvider, , control] = createPersistentStore(RootStore, {
+      storage,
+      init: initialSnapshot,
+      writeDelay: 0,
+      devtool: false,
+      logging: false,
+    });
+
+    render(<PersistentStoreProvider />);
+    await control.hydrationPromise;
+
+    act(() => {
+      control.store.setCount(1);
+    });
+    await waitFor(() => expect(setItem).toHaveBeenCalledTimes(1));
+
+    act(() => {
+      control.store.setCount(2);
+    });
+    await waitFor(() => expect(setItem).toHaveBeenCalledTimes(2));
+
+    rejectFirstWrite(new Error('stale write failed'));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    act(() => {
+      control.store.setCount(3);
+      control.store.setCount(2);
+    });
+
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(setItem).toHaveBeenCalledTimes(2);
+  });
 });
