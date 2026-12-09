@@ -1,9 +1,9 @@
-// @vitest-environment jsdom
+// @vitest-environment happy-dom
 import { render, waitFor } from '@testing-library/react';
 import { type Instance, type SnapshotIn, types } from 'mobx-state-tree';
 import { StrictMode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import createPersistentStore, { type StorageOptions } from './index';
+import createPersistentStore, { type StorageOptions } from '../index';
 
 const RootStore = types
   .model('PersistentStoreProviderTestStore', {
@@ -38,11 +38,17 @@ describe('createPersistentStore', () => {
   it('hydrates the store and invokes onHydrate', async () => {
     const storage = createStorage({ count: 4 });
     const onHydrate = vi.fn();
-    const [PersistentStoreProvider] = createPersistentStore(RootStore, storage, initialSnapshot, undefined, {
-      devtool: false,
-      logging: false,
-      onHydrate,
-    });
+    const [PersistentStoreProvider] = createPersistentStore(
+      RootStore,
+      storage,
+      initialSnapshot,
+      undefined,
+      {
+        devtool: false,
+        logging: false,
+        onHydrate,
+      }
+    );
 
     render(<PersistentStoreProvider />);
 
@@ -53,11 +59,17 @@ describe('createPersistentStore', () => {
   it('only hydrates once when mounted in Strict Mode', async () => {
     const storage = createStorage({ count: 4 });
     const onHydrate = vi.fn();
-    const [PersistentStoreProvider] = createPersistentStore(RootStore, storage, initialSnapshot, undefined, {
-      devtool: false,
-      logging: false,
-      onHydrate,
-    });
+    const [PersistentStoreProvider] = createPersistentStore(
+      RootStore,
+      storage,
+      initialSnapshot,
+      undefined,
+      {
+        devtool: false,
+        logging: false,
+        onHydrate,
+      }
+    );
 
     render(
       <StrictMode>
@@ -71,12 +83,18 @@ describe('createPersistentStore', () => {
   it('disposes its persistence subscription on unmount', async () => {
     const storage = createStorage();
     const onHydrate = vi.fn();
-    const [PersistentStoreProvider] = createPersistentStore(RootStore, storage, initialSnapshot, undefined, {
-      devtool: false,
-      logging: false,
-      onHydrate,
-      writeDelay: 0,
-    });
+    const [PersistentStoreProvider] = createPersistentStore(
+      RootStore,
+      storage,
+      initialSnapshot,
+      undefined,
+      {
+        devtool: false,
+        logging: false,
+        onHydrate,
+        writeDelay: 0,
+      }
+    );
     const { unmount } = render(<PersistentStoreProvider />);
 
     await waitFor(() => expect(onHydrate).toHaveBeenCalledTimes(1));
@@ -96,19 +114,26 @@ describe('createPersistentStore', () => {
     let resolveStorage: (value: RootStoreSnapshot | null) => void = () => undefined;
     const storage: StorageOptions = {
       getItem: vi.fn(
-        () => new Promise<RootStoreSnapshot | null>((resolve) => {
-          resolveStorage = resolve;
-        })
+        () =>
+          new Promise<RootStoreSnapshot | null>((resolve) => {
+            resolveStorage = resolve;
+          })
       ),
       setItem: vi.fn(),
       removeItem: vi.fn(),
     };
     const onHydrate = vi.fn();
-    const [PersistentStoreProvider] = createPersistentStore(RootStore, storage, initialSnapshot, undefined, {
-      devtool: false,
-      logging: false,
-      onHydrate,
-    });
+    const [PersistentStoreProvider] = createPersistentStore(
+      RootStore,
+      storage,
+      initialSnapshot,
+      undefined,
+      {
+        devtool: false,
+        logging: false,
+        onHydrate,
+      }
+    );
     const { unmount } = render(<PersistentStoreProvider />);
 
     unmount();

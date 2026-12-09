@@ -1,6 +1,6 @@
 import { applySnapshot, Instance, SnapshotIn, types } from 'mobx-state-tree';
 import { beforeEach, describe, expect, it } from 'vitest';
-import hydrateStore from './hydrate-store';
+import hydrateStore from '../hydrate-store';
 
 const addressModel = types.model('TestAddressModel', {
   street: types.string,

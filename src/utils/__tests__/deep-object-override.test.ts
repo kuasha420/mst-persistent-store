@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import deepObjectOverride from './deep-object-override';
+import deepObjectOverride from '../deep-object-override';
 
 describe('deepObjectOverride', () => {
   const original = {
