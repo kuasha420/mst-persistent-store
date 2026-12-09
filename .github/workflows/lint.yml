@@ -32,18 +32,26 @@ jobs:
   lint:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    strategy:
+      matrix:
+        react-version: ['18.3.1', '19.2.4']
     steps:
       - name: Checkout
         uses: actions/checkout@v3
       - name: Setup Node
         uses: actions/setup-node@v3
         with:
+          node-version-file: '.nvmrc'
           cache: 'yarn'
       - name: Install dependencies
         run: yarn
+      - name: Use React ${{ matrix.react-version }}
+        run: yarn add --no-lockfile --ignore-scripts --dev react@${{ matrix.react-version }} react-dom@${{ matrix.react-version }}
       - name: Run ESLint
         run: yarn lint
       - name: Run TypeScript Compiler (TSC)
         run: yarn type-check
       - name: Run Tests
         run: yarn test
+      - name: Build package
+        run: yarn prepare
