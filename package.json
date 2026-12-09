@@ -1,6 +1,6 @@
 {
   "name": "mst-persistent-store",
-  "version": "3.1.1",
+  "version": "4.0.0",
   "description": "MobX-State-Tree persistent store provider component and consumer hooks written in TypeScript",
   "type": "module",
   "main": "./dist/module/index.js",
@@ -45,7 +45,7 @@
   },
   "scripts": {
     "lint": "eslint",
-    "prepare": "bob build",
+    "prepare": "bob build && node -e \"const fs=require('fs'),p='dist/module/index.js';fs.writeFileSync(p,fs.readFileSync(p,'utf8').replace(/^\\\"use strict\\\";\\r?\\n'use client';/,'\\'use client\\';'))\"",
     "test": "vitest run",
     "test:watch": "vitest",
     "type-check": "tsc",
@@ -75,9 +75,6 @@
     "typescript-eslint": "^8.75.0",
     "vite": "^8.4.2",
     "vitest": "^5.1.2"
-  },
-  "dependencies": {
-    "@hyperjump/json-pointer": "1.1.0"
   },
   "exports": {
     ".": {
