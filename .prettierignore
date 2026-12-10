@@ -1,2 +1,5 @@
 dist/
 website/
+e2e/overlays/
+e2e/.workspaces/
+

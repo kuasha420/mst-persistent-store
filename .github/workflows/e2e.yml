@@ -1,0 +1,187 @@
+name: 5-Platform E2E Suite
+
+on:
+  pull_request:
+    branches:
+      - develop
+    paths:
+      - 'src/**'
+      - 'package.json'
+      - 'yarn.lock'
+      - 'tsconfig*.json'
+      - 'e2e/**'
+      - '.github/workflows/e2e.yml'
+  schedule:
+    - cron: '0 6 * * 1'
+  release:
+    types:
+      - published
+  workflow_dispatch:
+    inputs:
+      variant:
+        description: E2E package source & version variant
+        required: true
+        default: all
+        type: choice
+        options:
+          - all
+          - workspace-pinned
+          - npm-latest
+      target:
+        description: E2E target platform or group
+        required: true
+        default: all
+        type: choice
+        options:
+          - all
+          - web
+          - nextjs
+          - vite-react
+          - vue-mobx
+          - react-native
+          - expo
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  plan:
+    name: Plan E2E Matrix
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      matrix: ${{ steps.set-matrix.outputs.matrix }}
+    steps:
+      - name: Compute filtered E2E matrix
+        id: set-matrix
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TARGET: ${{ github.event.inputs.target }}
+          INPUT_VARIANT: ${{ github.event.inputs.variant }}
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const targets = ["web", "react-native", "expo"];
+            const webTargets = new Set(["nextjs", "vite-react", "vue-mobx"]);
+            const variants = [
+              { name: "workspace-pinned", channel: "pinned", package_source: "workspace" },
+              { name: "npm-latest", channel: "latest", package_source: "npm" },
+            ];
+            const eventName = process.env.EVENT_NAME;
+            const targetFilter = process.env.INPUT_TARGET || "all";
+            const variantFilter = process.env.INPUT_VARIANT || "all";
+
+            const activeVariants =
+              eventName === "pull_request"
+                ? [variants[0]]
+                : eventName === "schedule" || eventName === "release"
+                  ? [variants[1]]
+                  : variants.filter((v) => variantFilter === "all" || v.name === variantFilter);
+
+            const activeTargets =
+              eventName === "workflow_dispatch" && targetFilter !== "all"
+                ? webTargets.has(targetFilter) || targets.includes(targetFilter)
+                  ? [targetFilter]
+                  : []
+                : targets;
+
+            const include = [];
+            for (const target of activeTargets) {
+              for (const variant of activeVariants) {
+                include.push({ target, ...variant });
+              }
+            }
+            if (include.length === 0) {
+              throw new Error(`Empty E2E matrix for target=${targetFilter}, variant=${variantFilter}`);
+            }
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, `matrix=${JSON.stringify({ include })}\n`);
+          '
+
+  e2e:
+    name: e2e (${{ matrix.target }} / ${{ matrix.name }})
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    env:
+      E2E_CHANNEL: ${{ matrix.channel }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node (Yarn cache)
+        if: matrix.package_source == 'workspace'
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'yarn'
+
+      - name: Setup Node
+        if: matrix.package_source != 'workspace'
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+
+      - name: Cache npm downloads
+        uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: e2e-npm-${{ runner.os }}-${{ matrix.target }}-${{ matrix.channel }}-${{ hashFiles('e2e/versions.json') }}
+          restore-keys: |
+            e2e-npm-${{ runner.os }}-${{ matrix.target }}-${{ matrix.channel }}-
+
+      - name: Install dependencies
+        if: matrix.package_source == 'workspace'
+        run: yarn install --frozen-lockfile
+
+      - name: Build package
+        if: matrix.package_source == 'workspace'
+        run: yarn prepare
+
+      - name: Resolve Playwright version
+        id: pw-meta
+        if: matrix.target == 'web' || matrix.target == 'nextjs' || matrix.target == 'vite-react' || matrix.target == 'vue-mobx'
+        run: |
+          PW_VER=$(node -p "require('./e2e/versions.json')[process.env.E2E_CHANNEL].deps.playwright")
+          if [ "$PW_VER" = "latest" ]; then
+            PW_VER=$(npm view playwright version)
+          fi
+          echo "version=$PW_VER" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Playwright Chromium
+        id: pw-cache
+        if: matrix.target == 'web' || matrix.target == 'nextjs' || matrix.target == 'vite-react' || matrix.target == 'vue-mobx'
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw-meta.outputs.version }}
+
+      - name: Install Playwright Chromium & system deps
+        if: (matrix.target == 'web' || matrix.target == 'nextjs' || matrix.target == 'vite-react' || matrix.target == 'vue-mobx') && steps.pw-cache.outputs.cache-hit != 'true'
+        env:
+          PW_VER: ${{ steps.pw-meta.outputs.version }}
+        run: npx --yes "playwright@${PW_VER}" install --with-deps chromium
+
+      - name: Install Playwright system deps (cached Chromium)
+        if: (matrix.target == 'web' || matrix.target == 'nextjs' || matrix.target == 'vite-react' || matrix.target == 'vue-mobx') && steps.pw-cache.outputs.cache-hit == 'true'
+        env:
+          PW_VER: ${{ steps.pw-meta.outputs.version }}
+        run: npx --yes "playwright@${PW_VER}" install-deps chromium
+
+      - name: Run E2E (${{ matrix.target }} / ${{ matrix.name }})
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_INSTALL: '1'
+        run: >-
+          node e2e/run-e2e.mjs
+          --target "${{ matrix.target }}"
+          --channel "${{ matrix.channel }}"
+          --package-source "${{ matrix.package_source }}"

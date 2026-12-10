@@ -17,3 +17,6 @@ yalc.lock
 # Website
 website/node_modules/
 website/dist/
+
+# E2E local cache
+e2e/.workspaces/
