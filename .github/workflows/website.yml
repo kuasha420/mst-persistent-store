@@ -5,6 +5,9 @@ on:
     paths:
       - 'website/**'
       - '.github/workflows/website.yml'
+      - 'src/**'
+      - 'package.json'
+      - 'tsconfig.build.json'
     types:
       - opened
       - reopened

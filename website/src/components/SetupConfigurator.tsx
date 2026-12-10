@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { observer } from 'mobx-react-lite';
-import { Check, Copy } from 'lucide-react';
+import { CodeEditorStage } from './CodeEditorStage';
 import {
   PKG_MANAGER_OPTIONS,
   PLATFORM_OPTIONS,
@@ -331,40 +331,9 @@ function getCompatibilityNotes(cfg: ConfigValues): string[] {
   return notes;
 }
 
-function useCopyState() {
-  const [copiedKey, setCopiedKey] = useState<string | null>(null);
-  const timerRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (timerRef.current !== null) {
-        window.clearTimeout(timerRef.current);
-      }
-    };
-  }, []);
-
-  const copyText = useCallback(async (key: string, text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopiedKey(key);
-      if (timerRef.current !== null) {
-        window.clearTimeout(timerRef.current);
-      }
-      timerRef.current = window.setTimeout(() => {
-        setCopiedKey(null);
-      }, 1800);
-    } catch {
-      // Clipboard API unavailable in restricted contexts
-    }
-  }, []);
-
-  return { copiedKey, copyText };
-}
-
 export const SetupConfigurator = observer(function SetupConfigurator() {
   const store = usePersistentStore();
   const cfg = store.configurator;
-  const { copiedKey, copyText } = useCopyState();
 
   const currentValues: ConfigValues = {
     platform: cfg.platform,
@@ -379,6 +348,22 @@ export const SetupConfigurator = observer(function SetupConfigurator() {
   const installCommand = buildInstallCommand(currentValues);
   const { filename, code } = buildTypeScriptSnippet(currentValues);
   const notes = getCompatibilityNotes(currentValues);
+
+  const [customCode, setCustomCode] = useState<string | null>(null);
+  const [configPulse, setConfigPulse] = useState(0);
+  const prevGeneratedRef = useRef({ installCommand, code });
+
+  useEffect(() => {
+    const prev = prevGeneratedRef.current;
+    if (prev.installCommand !== installCommand || prev.code !== code) {
+      prevGeneratedRef.current = { installCommand, code };
+      setCustomCode(null);
+      setConfigPulse((value) => value + 1);
+    }
+  }, [installCommand, code]);
+
+  const displayedCode = customCode ?? code;
+  const isCustomized = customCode !== null && customCode !== code;
 
   const handlePlatformChange = (platform: Platform) => {
     const isNativePlatform = platform === 'react-native' || platform === 'expo';
@@ -507,59 +492,41 @@ export const SetupConfigurator = observer(function SetupConfigurator() {
         </div>
 
         <div className="sc-output-panel">
-          <div className="sc-code-block">
-            <div className="sc-code-bar">
-              <span className="sc-code-label">Install v4.0.0</span>
-              <button
-                type="button"
-                className="sc-copy-btn"
-                onClick={() => void copyText('install', installCommand)}
-                aria-label="Copy install command"
-              >
-                {copiedKey === 'install' ? (
-                  <>
-                    <Check size={14} aria-hidden="true" />
-                    <span>Copied</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy size={14} aria-hidden="true" />
-                    <span>Copy</span>
-                  </>
-                )}
-              </button>
-            </div>
-            <pre className="sc-pre sc-pre--single">
-              <code>{installCommand}</code>
-            </pre>
-          </div>
+          <CodeEditorStage
+            title="Install v4.0.0"
+            language="bash"
+            code={installCommand}
+            theme={store.theme}
+            compact
+          />
 
-          <div className="sc-code-block sc-code-block--grow">
-            <div className="sc-code-bar">
-              <span className="sc-code-label mono">{filename}</span>
-              <button
-                type="button"
-                className="sc-copy-btn"
-                onClick={() => void copyText('snippet', code)}
-                aria-label="Copy TypeScript setup snippet"
-              >
-                {copiedKey === 'snippet' ? (
-                  <>
-                    <Check size={14} aria-hidden="true" />
-                    <span>Copied</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy size={14} aria-hidden="true" />
-                    <span>Copy</span>
-                  </>
-                )}
-              </button>
-            </div>
-            <pre className="sc-pre sc-pre--snippet">
-              <code>{code}</code>
-            </pre>
-          </div>
+          <CodeEditorStage
+            title={filename}
+            language="tsx"
+            code={displayedCode}
+            theme={store.theme}
+            editable
+            onChange={(next) => setCustomCode(next === code ? null : next)}
+            pulse={configPulse}
+            pulseTone="derived"
+            statusText={isCustomized ? 'Customized' : undefined}
+            statusTone={isCustomized ? 'warn' : undefined}
+            extraActions={
+              isCustomized ? (
+                <button
+                  type="button"
+                  className="code-stage-btn"
+                  onClick={() => {
+                    setCustomCode(null);
+                    setConfigPulse((value) => value + 1);
+                  }}
+                >
+                  Reset
+                </button>
+              ) : null
+            }
+            maxHeight="31rem"
+          />
 
           {notes.length > 0 && (
             <div className="sc-notes" aria-live="polite">
@@ -788,69 +755,6 @@ const CONFIGURATOR_CSS = `
   min-width: 0;
 }
 
-.sc-code-block {
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background-color: var(--surface-code);
-  overflow: hidden;
-}
-
-.sc-code-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  padding: 0.72rem 1.05rem;
-  border-bottom: 1px solid var(--border);
-  background-color: var(--surface);
-}
-
-.sc-code-label {
-  font-size: var(--text-sm);
-  font-weight: 500;
-  color: var(--text-muted);
-}
-
-.sc-copy-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  padding: 0.36rem 0.72rem;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background-color: var(--surface-panel);
-  color: var(--text);
-  font-size: var(--text-sm);
-  font-weight: 500;
-  cursor: pointer;
-  transition:
-    background-color var(--duration-fast) var(--ease-calm),
-    border-color var(--duration-fast) var(--ease-calm),
-    color var(--duration-fast) var(--ease-calm);
-}
-
-.sc-copy-btn:hover {
-  background-color: var(--surface-strong);
-  border-color: var(--accent-border);
-}
-
-.sc-pre {
-  margin: 0;
-  padding: 1.05rem 1.15rem;
-  overflow-x: auto;
-  font-family: var(--font-mono);
-  font-size: 0.875rem;
-  line-height: 1.62;
-  color: var(--text);
-  tab-size: 2;
-}
-
-.sc-pre--snippet {
-  max-height: 31rem;
-  overflow: auto;
-  overscroll-behavior: contain;
-}
-
 .sc-notes {
   display: flex;
   flex-direction: column;
@@ -877,8 +781,7 @@ const CONFIGURATOR_CSS = `
 @media (prefers-reduced-motion: reduce) {
   .sc-segment,
   .sc-switch-track,
-  .sc-switch-thumb,
-  .sc-copy-btn {
+  .sc-switch-thumb {
     transition: none;
   }
 }

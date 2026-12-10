@@ -12,7 +12,8 @@
  * Browsers with CSS scroll-driven animations use the native view timeline below.
  * Others get the same feel from attachParallaxFallback() in utils/parallaxFallback.ts,
  * which adds .parallax-fallback to <html> and writes --parallax-shift / data-revealed.
- * Only transform and opacity are animated.
+ * Hero camera variables (--hero-scroll, --ptr-x, --ptr-y) are driven smoothly in
+ * parallaxFallback.ts so hero plates and WebGL canvas move in lockstep.
  */
 
 .parallax-scene {
@@ -25,9 +26,9 @@
 
 .parallax-layer {
   position: absolute;
-  inset: -12% 0;
+  inset: -16% 0;
   inline-size: 100%;
-  block-size: 124%;
+  block-size: 132%;
   object-fit: cover;
   pointer-events: none;
   transform: translate3d(0, 0, 0);
@@ -47,28 +48,28 @@
 
 @keyframes parallax-drift-back {
   from {
-    transform: translate3d(0, -6%, 0) scale(1.04);
+    transform: translate3d(0, -14%, 0) scale(1.06);
   }
   to {
-    transform: translate3d(0, 6%, 0) scale(1.04);
+    transform: translate3d(0, 14%, 0) scale(1.06);
   }
 }
 
 @keyframes parallax-drift-mid {
   from {
-    transform: translate3d(0, -3%, 0);
+    transform: translate3d(0, -6%, 0);
   }
   to {
-    transform: translate3d(0, 3%, 0);
+    transform: translate3d(0, 6%, 0);
   }
 }
 
 @keyframes parallax-drift-near {
   from {
-    transform: translate3d(0, 5%, 0);
+    transform: translate3d(0, 6%, 0);
   }
   to {
-    transform: translate3d(0, -9%, 0);
+    transform: translate3d(0, -10%, 0);
   }
 }
 
@@ -80,17 +81,6 @@
   to {
     opacity: 1;
     transform: translate3d(0, 0, 0);
-  }
-}
-
-@keyframes parallax-hero-exit {
-  from {
-    opacity: 1;
-    transform: translate3d(0, 0, 0);
-  }
-  to {
-    opacity: 0.35;
-    transform: translate3d(0, -8%, 0) scale(0.98);
   }
 }
 
@@ -119,13 +109,6 @@
       animation-timeline: view();
       animation-range: entry 0% entry 70%;
     }
-
-    /* Hero content eases away as the hero scrolls out. */
-    .parallax-hero-exit {
-      animation: parallax-hero-exit linear both;
-      animation-timeline: --parallax-scene;
-      animation-range: exit 0% exit 100%;
-    }
   }
 }
 
@@ -151,7 +134,6 @@
 @media (prefers-reduced-motion: reduce) {
   .parallax-layer,
   .parallax-reveal,
-  .parallax-hero-exit,
   .parallax-fallback .parallax-layer,
   .parallax-fallback .parallax-reveal {
     animation: none;

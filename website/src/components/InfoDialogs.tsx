@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, Copy, ExternalLink, X } from 'lucide-react';
+import '../styles/code-stage.css';
+import { tokenizeCode } from '../utils/syntaxHighlight';
 
 export type InfoDialogKind = 'migration' | 'skills';
 
@@ -9,9 +11,10 @@ export interface InfoDialogsProps {
 }
 
 const MIGRATION_DOCS_URL =
-  'https://github.com/kuasha420/mst-persistent-store/blob/feat/v4/docs/migrating-v3-to-v4.md';
+  'https://github.com/kuasha420/mst-persistent-store/blob/develop/docs/migrating-v3-to-v4.md';
 
 const SKILLS_INSTALL_CMD = 'npx skills add kuasha420/mst-persistent-store';
+const SKILLS_INSTALL_TOKENS = tokenizeCode(SKILLS_INSTALL_CMD, 'bash');
 
 const MIGRATION_HIGHLIGHTS: ReadonlyArray<{
   topic: string;
@@ -359,7 +362,17 @@ export function InfoDialogs({ activeDialog, onClose }: InfoDialogsProps) {
 
           <div className="idlg-body">
             <div className="idlg-cmd-box">
-              <code className="idlg-cmd-text mono">{SKILLS_INSTALL_CMD}</code>
+              <code className="idlg-cmd-text mono">
+                {SKILLS_INSTALL_TOKENS.map((token, index) =>
+                  token.type === 'plain' ? (
+                    token.value
+                  ) : (
+                    <span key={index} className={`syn-${token.type}`}>
+                      {token.value}
+                    </span>
+                  )
+                )}
+              </code>
               <button
                 type="button"
                 className="idlg-copy-btn"

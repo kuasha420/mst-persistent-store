@@ -15,7 +15,7 @@
     "noUnusedParameters": true,
     "resolveJsonModule": true,
     "allowImportingTsExtensions": false,
-    "types": ["vite/client"],
+    "types": ["vite/client", "node"],
     "paths": {
       "mst-persistent-store": ["../dist/typescript/index.d.ts"],
       "mst-persistent-store/core": ["../dist/typescript/core.d.ts"],

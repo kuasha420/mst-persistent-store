@@ -204,25 +204,41 @@ export const useHydrationLog = (): readonly HydrationLogEntry[] =>
 /* Storage pulse: increments on every hydrate and every write                 */
 /* -------------------------------------------------------------------------- */
 
-let storagePulse = 0;
+export type StoragePulseDirection = 'write' | 'hydrate' | 'partial';
+
+export interface StoragePulseEvent {
+  count: number;
+  direction: StoragePulseDirection;
+}
+
+const SERVER_PULSE_EVENT: StoragePulseEvent = { count: 0, direction: 'hydrate' };
+let pulseEvent: StoragePulseEvent = { count: 0, direction: 'hydrate' };
 let lastWriteAt: number | null = null;
 const pulseListeners = new Set<() => void>();
 
-const bumpPulse = (isWrite: boolean) => {
-  storagePulse += 1;
+const onWindowStorage = (event: StorageEvent) => {
+  if (event.key === STORAGE_KEY || event.key === null) {
+    bumpPulse('write', true);
+  }
+};
+
+const bumpPulse = (direction: StoragePulseDirection, isWrite: boolean) => {
+  pulseEvent = { count: pulseEvent.count + 1, direction };
   if (isWrite) lastWriteAt = Date.now();
   pulseListeners.forEach((listener) => listener());
 };
 
 const subscribePulse = (listener: () => void) => {
+  const shouldAttach = pulseListeners.size === 0;
   pulseListeners.add(listener);
-  const onStorage = (event: StorageEvent) => {
-    if (event.key === STORAGE_KEY || event.key === null) bumpPulse(true);
-  };
-  if (typeof window !== 'undefined') window.addEventListener('storage', onStorage);
+  if (shouldAttach && typeof window !== 'undefined') {
+    window.addEventListener('storage', onWindowStorage);
+  }
   return () => {
-    pulseListeners.delete(listener);
-    if (typeof window !== 'undefined') window.removeEventListener('storage', onStorage);
+    const removed = pulseListeners.delete(listener);
+    if (removed && pulseListeners.size === 0 && typeof window !== 'undefined') {
+      window.removeEventListener('storage', onWindowStorage);
+    }
   };
 };
 
@@ -233,8 +249,19 @@ const subscribePulse = (listener: () => void) => {
 export const useStoragePulse = (): number =>
   useSyncExternalStore(
     subscribePulse,
-    () => storagePulse,
+    () => pulseEvent.count,
     () => 0
+  );
+
+/**
+ * Latest storage pulse event including count and directional kind
+ * (`'write'`, `'hydrate'`, or `'partial'`) for directional canvas animations.
+ */
+export const useStoragePulseEvent = (): StoragePulseEvent =>
+  useSyncExternalStore(
+    subscribePulse,
+    () => pulseEvent,
+    () => SERVER_PULSE_EVENT
   );
 
 export const getLastWriteAt = () => lastWriteAt;
@@ -265,11 +292,11 @@ const observedStorage: StorageOptions = {
   getItem: (key) => webStorage.getItem(key),
   setItem: async (key, value) => {
     await webStorage.setItem(key, value);
-    bumpPulse(true);
+    bumpPulse('write', true);
   },
   removeItem: async (key) => {
     await webStorage.removeItem(key);
-    bumpPulse(true);
+    bumpPulse('write', true);
   },
 };
 
@@ -364,14 +391,15 @@ export const [PersistentStoreProvider, usePersistentStore, siteControl] = create
         meta.persistedVersion === undefined ? 'no stored data' : `from v${meta.persistedVersion}`;
       if (meta.isPartial) {
         pushLog('warn', `Partial hydration ${version}`, 'Invalid fields were dropped or reset');
+        bumpPulse('partial', false);
       } else {
         pushLog('success', `Hydrated ${version}`);
+        bumpPulse('hydrate', false);
       }
-      bumpPulse(false);
     },
     onHydrationError: (error, context) => {
       pushLog('error', `Hydration failed in ${context.phase} phase`, formatError(error));
-      bumpPulse(false);
+      bumpPulse('hydrate', false);
     },
   }
 );
@@ -469,7 +497,7 @@ export const injectScenario = async (mode: ScenarioMode): Promise<void> => {
     pushLog('error', `Could not write scenario "${label}"`, formatError(error));
     return;
   }
-  bumpPulse(true);
+  bumpPulse('write', true);
   pushLog('info', `Injected scenario: ${label}`);
   await siteControl.rehydrate();
 };
@@ -482,11 +510,11 @@ export const rehydrateFromStorage = async () => {
 export const flushToStorage = async () => {
   await siteControl.flush();
   pushLog('info', 'Flushed pending write');
-  bumpPulse(false);
+  bumpPulse('write', false);
 };
 
 export const clearPersistedStorage = async () => {
   await siteControl.clearStorage();
   pushLog('info', 'Cleared stored entry', 'The next change writes a fresh snapshot');
-  bumpPulse(true);
+  bumpPulse('write', true);
 };

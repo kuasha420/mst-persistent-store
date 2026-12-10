@@ -34,6 +34,18 @@
   --scrim-finale: rgba(11, 20, 20, 0.68);
   --dialog-backdrop: rgba(8, 15, 15, 0.72);
 
+  /* Syntax highlighting (Alpine Mineral dark, WCAG AA on --surface-code #0d1717) */
+  --syn-keyword: #7fc4e8;
+  --syn-string: #9fd3b4;
+  --syn-number: #e1b87d;
+  --syn-type: #84d6cb;
+  --syn-fn: #b6d8f2;
+  --syn-comment: #7f9696;
+  --syn-key: #9ccbc5;
+  --syn-punct: #8ca1a1;
+  --syn-special: #e4b678;
+  --syn-line-num: #789090;
+
   /* Typography */
   --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
@@ -93,4 +105,16 @@
   --scrim-chapter: rgba(237, 243, 242, 0.84);
   --scrim-finale: rgba(237, 243, 242, 0.74);
   --dialog-backdrop: rgba(18, 32, 32, 0.54);
+
+  /* Syntax highlighting (Mineral Mist light, WCAG AA on --surface-code #e4eded) */
+  --syn-keyword: #195a85;
+  --syn-string: #196347;
+  --syn-number: #8c5114;
+  --syn-type: #155f57;
+  --syn-fn: #24527a;
+  --syn-comment: #4d6363;
+  --syn-key: #195e58;
+  --syn-punct: #465c5c;
+  --syn-special: #8f4e10;
+  --syn-line-num: #4b6262;
 }
