@@ -1,0 +1,40 @@
+{
+  "pinned": {
+    "cli": {
+      "createNextApp": "16.5.1",
+      "createVite": "9.4.0",
+      "reactNativeCommunityCli": "21.1.2",
+      "reactNativeVersion": "0.89.0",
+      "createExpoApp": "5.0.0"
+    },
+    "deps": {
+      "mobx": "7.1.8",
+      "mobx-state-tree": "9.0.4",
+      "mobx-react-lite": "5.1.4",
+      "localforage": "1.10.0",
+      "@react-native-async-storage/async-storage": "3.1.1",
+      "jest": "30.5.2",
+      "jest-expo": "58.0.16",
+      "playwright": "1.65.2"
+    }
+  },
+  "latest": {
+    "cli": {
+      "createNextApp": "latest",
+      "createVite": "latest",
+      "reactNativeCommunityCli": "latest",
+      "reactNativeVersion": "latest",
+      "createExpoApp": "latest"
+    },
+    "deps": {
+      "mobx": "latest",
+      "mobx-state-tree": "latest",
+      "mobx-react-lite": "latest",
+      "localforage": "latest",
+      "@react-native-async-storage/async-storage": "latest",
+      "jest": "latest",
+      "jest-expo": "latest",
+      "playwright": "latest"
+    }
+  }
+}

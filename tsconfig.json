@@ -20,5 +20,5 @@
     "noEmit": true
   },
   "include": ["src"],
-  "exclude": ["node_modules", "dist", "website", "eslint.config.js", "vitest.config.ts"]
+  "exclude": ["node_modules", "dist", "e2e", "website", "eslint.config.js", "vitest.config.ts"]
 }
