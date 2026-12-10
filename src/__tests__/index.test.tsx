@@ -107,6 +107,7 @@ describe('createPersistentStore v4', () => {
     expect(onHydrate.mock.calls[0][1]).toEqual({
       isPartial: false,
       persistedVersion: undefined,
+      recoveredPaths: [],
     });
   });
 
@@ -223,6 +224,7 @@ describe('createPersistentStore v4', () => {
     expect(onHydrateLegacy).toHaveBeenCalledWith(legacyControl.store, {
       isPartial: false,
       persistedVersion: 0,
+      recoveredPaths: [],
     });
 
     // Writes use version envelope
@@ -296,6 +298,7 @@ describe('createPersistentStore v4', () => {
     expect(onHydrate).toHaveBeenCalledWith(control.store, {
       isPartial: true,
       persistedVersion: 1,
+      recoveredPaths: ['/ephemeral'],
     });
   });
 

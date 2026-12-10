@@ -20,25 +20,25 @@ Returns `readonly [PersistentStoreProvider, usePersistentStore, control]`.
 
 ### Options
 
-| Option                | Type                                                                                    | Default             | Description                                                                        |
-| --------------------- | --------------------------------------------------------------------------------------- | ------------------- | ---------------------------------------------------------------------------------- |
-| `storage`             | `StorageOptions`                                                                        | **required**        | Adapter with `getItem`, `setItem`, and `removeItem`                                |
-| `init`                | `SnapshotIn<T>`                                                                         | `{}` if valid       | Initial snapshot before hydration (required unless `{}` satisfies `SnapshotIn<T>`) |
-| `disallowList`        | `PartialDeep<SnapshotIn<T>>`                                                            | `undefined`         | Subtree stripped on write and restored on init/hydration                           |
-| `partialize`          | `(snapshot: SnapshotOut<T>) => PartialDeep<SnapshotIn<T>>`                              | `undefined`         | Transform outgoing snapshot before `disallowList` and storage write                |
-| `storageKey`          | `string`                                                                                | `'persistentStore'` | Key used in storage                                                                |
-| `writeDelay`          | `number`                                                                                | `1500`              | Debounce delay (ms) before writing snapshots                                       |
-| `logging`             | `boolean`                                                                               | `isDev()`           | Enable diagnostic logging                                                          |
-| `devtool`             | `boolean`                                                                               | `isDev()`           | Enable `mobx-devtools-mst` integration in development                              |
-| `partialHydration`    | `boolean`                                                                               | `true`              | Recover valid fields when stored data is partially invalid                         |
-| `version`             | `number`                                                                                | `undefined`         | Schema version number for versioned storage envelopes                              |
-| `migrate`             | `(persistedSnapshot: unknown, persistedVersion: number) => unknown \| Promise<unknown>` | `undefined`         | Migration function called when `persistedVersion !== version`                      |
-| `onHydrate`           | `(store: Instance<T>, meta: HydrationMeta) => void \| Promise<void>`                    | `undefined`         | Callback invoked after hydration completes                                         |
-| `onHydrationError`    | `(error: unknown, context: HydrationErrorContext) => void`                              | `undefined`         | Callback invoked when a hydration phase throws                                     |
-| `clearStorageOnError` | `boolean`                                                                               | `false`             | Remove stored data if hydration fails                                              |
-| `skipHydration`       | `boolean`                                                                               | `false`             | Skip automatic hydration on mount (use `control.rehydrate()`)                      |
-| `flushOnPageHide`     | `boolean`                                                                               | `true`              | Flush pending writes on `pagehide` / `visibilitychange` (`hidden`)                 |
-| `syncTabs`            | `boolean`                                                                               | `false`             | Sync updates across tabs via `window` `'storage'` events                           |
+| Option                | Type                                                                                    | Default             | Description                                                                                     |
+| --------------------- | --------------------------------------------------------------------------------------- | ------------------- | ----------------------------------------------------------------------------------------------- |
+| `storage`             | `StorageOptions`                                                                        | **required**        | Adapter with `getItem`, `setItem`, and `removeItem`                                             |
+| `init`                | `SnapshotIn<T>`                                                                         | `{}` if valid       | Initial snapshot before hydration (required unless `{}` satisfies `SnapshotIn<T>`)              |
+| `disallowList`        | `PartialDeep<SnapshotIn<T>>`                                                            | `undefined`         | Subtree stripped on write and restored on init/hydration                                        |
+| `partialize`          | `(snapshot: SnapshotOut<T>) => PartialDeep<SnapshotIn<T>>`                              | `undefined`         | Transform outgoing snapshot before `disallowList` and storage write                             |
+| `storageKey`          | `string`                                                                                | `'persistentStore'` | Key used in storage                                                                             |
+| `writeDelay`          | `number`                                                                                | `1500`              | Debounce delay (ms) before writing snapshots                                                    |
+| `logging`             | `boolean`                                                                               | `isDev()`           | Enable diagnostic logging                                                                       |
+| `devtool`             | `boolean`                                                                               | `isDev()`           | Enable `mobx-devtools-mst` integration in development                                           |
+| `partialHydration`    | `boolean`                                                                               | `true`              | Recover valid fields when stored data is partially invalid                                      |
+| `version`             | `number`                                                                                | `undefined`         | Schema version number for versioned storage envelopes                                           |
+| `migrate`             | `(persistedSnapshot: unknown, persistedVersion: number) => unknown \| Promise<unknown>` | `undefined`         | Migration function called when `persistedVersion !== version`                                   |
+| `onHydrate`           | `(store: Instance<T>, meta: HydrationMeta) => void \| Promise<void>`                    | `undefined`         | Callback invoked after hydration completes (`{ isPartial, persistedVersion?, recoveredPaths }`) |
+| `onHydrationError`    | `(error: unknown, context: HydrationErrorContext) => void`                              | `undefined`         | Callback invoked when a hydration phase throws                                                  |
+| `clearStorageOnError` | `boolean`                                                                               | `false`             | Remove stored data if hydration fails                                                           |
+| `skipHydration`       | `boolean`                                                                               | `false`             | Skip automatic hydration on mount (use `control.rehydrate()`)                                   |
+| `flushOnPageHide`     | `boolean`                                                                               | `true`              | Flush pending writes on `pagehide` / `visibilitychange` (`hidden`)                              |
+| `syncTabs`            | `boolean`                                                                               | `false`             | Sync updates across tabs via `window` `'storage'` events                                        |
 
 ### Return Tuple
 
