@@ -27,13 +27,14 @@ async function run() {
     assert.ok(ssrHtml.includes('data-testid="ssr-fallback"'), 'SSR HTML missing fallback');
     pass('SSR HTML renders fallback before client hydration');
 
-    session = await createBrowserSession(baseUrl);
-    const { page, consoleErrors, pageErrors } = session;
-    page.on('console', (msg) => {
-      if (msg.type() === 'warning' && /hydration|did not match/i.test(msg.text())) {
-        hydrationWarnings.push(msg.text());
-      }
+    session = await createBrowserSession(baseUrl, {
+      onConsole: (msg) => {
+        if (msg.type() === 'warning' && /hydration|did not match/i.test(msg.text())) {
+          hydrationWarnings.push(msg.text());
+        }
+      },
     });
+    const { page, consoleErrors, pageErrors } = session;
 
     await page.waitForSelector('[data-testid="status"]');
     await page.waitForFunction(

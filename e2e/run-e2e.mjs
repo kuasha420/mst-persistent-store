@@ -98,8 +98,21 @@ function ensurePlaywright(workspaceDir, pwVersion, useCache) {
   const pwDir = path.join(workspaceDir, '_pw');
   const pwModulePath = path.join(pwDir, 'node_modules', 'playwright');
   if (useCache && fs.existsSync(pwModulePath)) {
-    console.log(`Reusing cached Playwright at ${pwModulePath}`);
-    return pwModulePath;
+    let installedVersion = null;
+    try {
+      installedVersion = JSON.parse(
+        fs.readFileSync(path.join(pwModulePath, 'package.json'), 'utf8')
+      ).version;
+    } catch {
+      installedVersion = null;
+    }
+    if ((pwVersion === 'latest' && installedVersion) || installedVersion === pwVersion) {
+      console.log(`Reusing cached Playwright@${installedVersion} at ${pwModulePath}`);
+      return pwModulePath;
+    }
+    console.log(
+      `Cached Playwright version mismatch (found ${installedVersion ?? 'unknown'}, expected ${pwVersion}); reinstalling...`
+    );
   }
   fs.mkdirSync(pwDir, { recursive: true });
   fs.writeFileSync(

@@ -58,7 +58,7 @@ export function spawnServer(cmd, args, cwd, extraEnv = {}) {
   return spawn(cmd, args, {
     cwd,
     detached: process.platform !== 'win32',
-    stdio: ['ignore', 'pipe', 'pipe'],
+    stdio: 'ignore',
     env: { ...process.env, ...extraEnv },
   });
 }
@@ -99,7 +99,7 @@ export async function stopServer(proc) {
   proc.unref();
 }
 
-export async function createBrowserSession(baseUrl) {
+export async function createBrowserSession(baseUrl, options = {}) {
   const { chromium } = await loadPlaywright();
   const executablePath = findChromiumExecutable();
   const browser = await chromium.launch({
@@ -114,6 +114,7 @@ export async function createBrowserSession(baseUrl) {
   page.on('console', (msg) => {
     if (msg.type() === 'error') consoleErrors.push(msg.text());
   });
+  if (options.onConsole) page.on('console', options.onConsole);
   page.on('pageerror', (err) => pageErrors.push(err.message));
   await page.goto(baseUrl, { waitUntil: 'networkidle' });
   return {
