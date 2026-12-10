@@ -1,0 +1,38 @@
+name: Website
+
+on:
+  pull_request:
+    paths:
+      - 'website/**'
+      - '.github/workflows/website.yml'
+    types:
+      - opened
+      - reopened
+      - synchronize
+
+concurrency:
+  group: website-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'yarn'
+      - name: Install root dependencies
+        run: yarn install --frozen-lockfile
+      - name: Build library
+        run: yarn prepare
+      - name: Install website dependencies
+        run: npm --prefix website ci
+      - name: Type-check website
+        run: npm --prefix website run type-check
+      - name: Build website
+        run: npm --prefix website run build

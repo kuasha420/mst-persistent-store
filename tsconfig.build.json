@@ -10,6 +10,7 @@
   "exclude": [
     "node_modules",
     "dist",
+    "website",
     "eslint.config.js",
     "vitest.config.ts",
     "**/__tests__/**",

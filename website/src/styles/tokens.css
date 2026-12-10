@@ -1,0 +1,96 @@
+:root {
+  color-scheme: dark;
+
+  /* Alpine Mineral Forest (default dark theme) */
+  --bg: #0b1414;
+  --bg-elevated: #0f1a1a;
+  --surface: #121e1e;
+  --surface-strong: #172727;
+  --surface-frosted: rgba(11, 20, 20, 0.72);
+  --surface-panel: rgba(18, 30, 30, 0.78);
+  --surface-code: #0d1717;
+
+  --text: #e6efef;
+  --text-muted: #8ea3a3;
+  --text-subtle: #6d8282;
+
+  --accent: #68c3b7;
+  --color-accent: var(--accent);
+  --accent-strong: #84d6cb;
+  --accent-soft: rgba(104, 195, 183, 0.14);
+  --accent-border: rgba(104, 195, 183, 0.32);
+  --accent-ink: #091716;
+
+  --border: rgba(230, 239, 239, 0.11);
+  --border-strong: rgba(230, 239, 239, 0.2);
+
+  --status-ok: #68c3b7;
+  --status-warn: #d9a76a;
+  --status-error: #dc7a7a;
+
+  --scrim-hero-top: rgba(11, 20, 20, 0.48);
+  --scrim-hero-bottom: rgba(11, 20, 20, 0.88);
+  --scrim-chapter: rgba(11, 20, 20, 0.8);
+  --scrim-finale: rgba(11, 20, 20, 0.68);
+  --dialog-backdrop: rgba(8, 15, 15, 0.72);
+
+  /* Typography */
+  --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  /* Locked 3 body font-size steps (all >= 13px) */
+  --text-heading: clamp(1.75rem, 3.2vw, 2.5rem);
+  --text-body: 1rem;
+  --text-sm: 0.875rem;
+  --text-hero: clamp(3rem, 7.5vw, 6.5rem);
+
+  /* Layout & Rhythm */
+  --container-max: 76rem;
+  --container-pad: clamp(1.25rem, 4vw, 3rem);
+  --header-height: 4.25rem;
+  --radius-sm: 0.5rem;
+  --radius-md: 0.875rem;
+  --radius-lg: 1.25rem;
+
+  /* Motion */
+  --ease-calm: cubic-bezier(0.22, 1, 0.36, 1);
+  --duration-fast: 160ms;
+  --duration-mid: 260ms;
+}
+
+[data-theme='light'] {
+  color-scheme: light;
+
+  /* Mineral Mist light theme */
+  --bg: #edf3f2;
+  --bg-elevated: #e5eeed;
+  --surface: #f5f9f8;
+  --surface-strong: #dde8e6;
+  --surface-frosted: rgba(237, 243, 242, 0.78);
+  --surface-panel: rgba(245, 249, 248, 0.86);
+  --surface-code: #e4eded;
+
+  --text: #122020;
+  --text-muted: #4b6363;
+  --text-subtle: #647b7b;
+
+  --accent: #1d7d72;
+  --color-accent: var(--accent);
+  --accent-strong: #17675e;
+  --accent-soft: rgba(29, 125, 114, 0.12);
+  --accent-border: rgba(29, 125, 114, 0.32);
+  --accent-ink: #f3f9f8;
+
+  --border: rgba(18, 32, 32, 0.12);
+  --border-strong: rgba(18, 32, 32, 0.22);
+
+  --status-ok: #1d7d72;
+  --status-warn: #9b6424;
+  --status-error: #b34242;
+
+  --scrim-hero-top: rgba(237, 243, 242, 0.34);
+  --scrim-hero-bottom: rgba(237, 243, 242, 0.88);
+  --scrim-chapter: rgba(237, 243, 242, 0.84);
+  --scrim-finale: rgba(237, 243, 242, 0.74);
+  --dialog-backdrop: rgba(18, 32, 32, 0.54);
+}
