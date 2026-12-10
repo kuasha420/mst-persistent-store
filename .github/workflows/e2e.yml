@@ -34,28 +34,62 @@ concurrency:
   group: e2e-${{ github.ref }}
   cancel-in-progress: true
 
+permissions: {}
+
 jobs:
+  plan:
+    name: Plan E2E Matrix
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      matrix: ${{ steps.set-matrix.outputs.matrix }}
+    steps:
+      - name: Compute filtered E2E matrix
+        id: set-matrix
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TARGET: ${{ github.event.inputs.target }}
+          INPUT_VARIANT: ${{ github.event.inputs.variant }}
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const targets = ["nextjs", "vite-react", "react-native", "expo", "vue-mobx"];
+            const variants = [
+              { name: "workspace-pinned", channel: "pinned", package_source: "workspace" },
+              { name: "npm-latest", channel: "latest", package_source: "npm" },
+            ];
+            const isDispatch = process.env.EVENT_NAME === "workflow_dispatch";
+            const targetFilter = process.env.INPUT_TARGET || "all";
+            const variantFilter = process.env.INPUT_VARIANT || "all";
+
+            const include = [];
+            for (const target of targets) {
+              if (isDispatch && targetFilter !== "all" && target !== targetFilter) continue;
+              for (const variant of variants) {
+                if (isDispatch && variantFilter !== "all" && variant.name !== variantFilter) continue;
+                include.push({ target, ...variant });
+              }
+            }
+            if (include.length === 0) {
+              throw new Error(`Empty E2E matrix for target=${targetFilter}, variant=${variantFilter}`);
+            }
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, `matrix=${JSON.stringify({ include })}\n`);
+          '
+
   e2e:
-    name: e2e (${{ matrix.target }} / ${{ matrix.variant.name }})
+    name: e2e (${{ matrix.target }} / ${{ matrix.name }})
+    needs: plan
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      contents: read
     strategy:
       fail-fast: false
-      matrix:
-        target: [nextjs, vite-react, react-native, expo, vue-mobx]
-        variant:
-          - name: workspace-pinned
-            channel: pinned
-            package_source: workspace
-          - name: npm-latest
-            channel: latest
-            package_source: npm
-    if: >-
-      github.event_name != 'workflow_dispatch' ||
-      ((inputs.target == 'all' || inputs.target == matrix.target) &&
-       (inputs.variant == 'all' || inputs.variant == matrix.variant.name))
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     env:
-      E2E_CHANNEL: ${{ matrix.variant.channel }}
+      E2E_CHANNEL: ${{ matrix.channel }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -67,11 +101,11 @@ jobs:
           cache: 'yarn'
 
       - name: Install dependencies
-        if: matrix.variant.package_source == 'workspace'
+        if: matrix.package_source == 'workspace'
         run: yarn install --frozen-lockfile
 
       - name: Build package
-        if: matrix.variant.package_source == 'workspace'
+        if: matrix.package_source == 'workspace'
         run: yarn prepare
 
       - name: Install Playwright Chromium
@@ -80,9 +114,9 @@ jobs:
           PW_VER=$(node -p "require('./e2e/versions.json')[process.env.E2E_CHANNEL].deps.playwright")
           npx --yes "playwright@${PW_VER}" install --with-deps chromium
 
-      - name: Run E2E (${{ matrix.target }} / ${{ matrix.variant.name }})
+      - name: Run E2E (${{ matrix.target }} / ${{ matrix.name }})
         run: >-
           node e2e/run-e2e.mjs
           --target "${{ matrix.target }}"
-          --channel "${{ matrix.variant.channel }}"
-          --package-source "${{ matrix.variant.package_source }}"
+          --channel "${{ matrix.channel }}"
+          --package-source "${{ matrix.package_source }}"
