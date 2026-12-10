@@ -6,18 +6,31 @@ on:
       - develop
     paths:
       - 'website/**'
+      - '!website/**/*.md'
       - '.github/workflows/website.yml'
   pull_request:
     branches:
       - develop
     paths:
       - 'website/**'
+      - '!website/**/*.md'
       - '.github/workflows/website.yml'
     types:
       - opened
       - reopened
       - synchronize
+  workflow_run:
+    workflows:
+      - 'Release & Publish'
+    types:
+      - completed
   workflow_dispatch:
+    inputs:
+      refresh_package:
+        description: 'Install latest compatible mst-persistent-store from npm before building'
+        required: false
+        default: true
+        type: boolean
 
 permissions: {}
 
@@ -27,15 +40,46 @@ concurrency:
 
 jobs:
   build:
+    if: >-
+      github.event_name != 'workflow_run' || (
+        github.event.workflow_run.conclusion != 'cancelled' &&
+        (
+          (startsWith(github.event.workflow_run.head_branch, 'v4.') && !contains(github.event.workflow_run.head_branch, '-')) ||
+          github.event.workflow_run.event == 'workflow_dispatch'
+        )
+      )
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
+      actions: read
       contents: read
+    outputs:
+      npm_published: ${{ steps.npm_gate.outputs.npm_published }}
     steps:
+      - name: Check npm publish status
+        id: npm_gate
+        if: ${{ github.event_name == 'workflow_run' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WORKFLOW_RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          set -euo pipefail
+          CONCLUSION="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${WORKFLOW_RUN_ID}/jobs" --jq '[.jobs[] | select(.name == "Publish to npm (OIDC)") | .conclusion][0] // ""')"
+          echo "Publish to npm (OIDC) conclusion: ${CONCLUSION:-unknown}"
+          if [ "$CONCLUSION" = "success" ]; then
+            echo "npm_published=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "npm_published=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Checkout
+        if: ${{ github.event_name != 'workflow_run' || steps.npm_gate.outputs.npm_published == 'true' }}
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_run' && 'develop' || github.sha }}
 
       - name: Setup Node
+        if: ${{ github.event_name != 'workflow_run' || steps.npm_gate.outputs.npm_published == 'true' }}
         uses: actions/setup-node@v4
         with:
           node-version-file: '.nvmrc'
@@ -43,9 +87,62 @@ jobs:
           cache-dependency-path: 'website/package-lock.json'
 
       - name: Install website dependencies
+        if: ${{ github.event_name != 'workflow_run' || steps.npm_gate.outputs.npm_published == 'true' }}
         run: npm --prefix website ci
 
+      - name: Refresh mst-persistent-store from npm
+        if: ${{ (github.event_name == 'workflow_run' && steps.npm_gate.outputs.npm_published == 'true') || (github.event_name == 'workflow_dispatch' && inputs.refresh_package) }}
+        env:
+          RELEASE_HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          set -euo pipefail
+          SPEC="$(node -p "require('./website/package.json').dependencies['mst-persistent-store']")"
+          SPEC_MAJOR="$(node -e '
+            const m = String(process.argv[1]).match(/^[\^~]?(\d+)\./);
+            process.stdout.write(m ? m[1] : "");
+          ' "$SPEC")"
+
+          TARGET_VER=""
+          if [[ "${RELEASE_HEAD_BRANCH:-}" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+            RELEASE_VER="${BASH_REMATCH[1]}"
+            RELEASE_MAJOR="${RELEASE_VER%%.*}"
+            if [ -n "$SPEC_MAJOR" ] && [ "$RELEASE_MAJOR" = "$SPEC_MAJOR" ]; then
+              for attempt in $(seq 1 12); do
+                RESOLVED="$(npm view "mst-persistent-store@${RELEASE_VER}" version --registry=https://registry.npmjs.org 2>/dev/null || true)"
+                if [ "$RESOLVED" = "$RELEASE_VER" ]; then
+                  TARGET_VER="$RELEASE_VER"
+                  break
+                fi
+                echo "Waiting for mst-persistent-store@${RELEASE_VER} on npm (attempt ${attempt}/12)..."
+                sleep 5
+              done
+              if [ -z "$TARGET_VER" ]; then
+                echo "::error::Timed out waiting for mst-persistent-store@${RELEASE_VER} on npm"
+                exit 1
+              fi
+            fi
+          fi
+
+          if [ -z "$TARGET_VER" ]; then
+            VIEW_JSON="$(npm view "mst-persistent-store@${SPEC}" version --json --registry=https://registry.npmjs.org)"
+            TARGET_VER="$(node -e '
+              const parsed = JSON.parse(process.argv[1]);
+              const ver = Array.isArray(parsed) ? parsed[parsed.length - 1] : parsed;
+              if (!ver) process.exit(1);
+              process.stdout.write(String(ver));
+            ' "$VIEW_JSON")"
+          fi
+
+          npm --prefix website install --no-save --prefer-online --registry=https://registry.npmjs.org "mst-persistent-store@${TARGET_VER}"
+          INSTALLED_VER="$(node -p "require('./website/node_modules/mst-persistent-store/package.json').version")"
+          if [ "$INSTALLED_VER" != "$TARGET_VER" ]; then
+            echo "::error::Expected mst-persistent-store@${TARGET_VER}, got ${INSTALLED_VER}"
+            exit 1
+          fi
+          echo "Refreshed website dependency to mst-persistent-store@${INSTALLED_VER}"
+
       - name: Verify installed mst-persistent-store version
+        if: ${{ github.event_name != 'workflow_run' || steps.npm_gate.outputs.npm_published == 'true' }}
         run: |
           set -euo pipefail
           PKG_VER="$(node -p "require('./website/node_modules/mst-persistent-store/package.json').version")"
@@ -56,12 +153,15 @@ jobs:
           fi
 
       - name: Type-check website
+        if: ${{ github.event_name != 'workflow_run' || steps.npm_gate.outputs.npm_published == 'true' }}
         run: npm --prefix website run type-check
 
       - name: Build website
+        if: ${{ github.event_name != 'workflow_run' || steps.npm_gate.outputs.npm_published == 'true' }}
         run: npm --prefix website run build
 
       - name: Verify built website assets
+        if: ${{ github.event_name != 'workflow_run' || steps.npm_gate.outputs.npm_published == 'true' }}
         run: |
           set -euo pipefail
           node -e '
@@ -99,7 +199,7 @@ jobs:
           '
 
       - name: Upload built website artifact
-        if: ${{ github.event_name != 'pull_request' }}
+        if: ${{ github.event_name != 'pull_request' && (github.event_name != 'workflow_run' || steps.npm_gate.outputs.npm_published == 'true') }}
         uses: actions/upload-artifact@v4
         with:
           name: website-dist
@@ -108,7 +208,7 @@ jobs:
 
   deploy:
     needs: build
-    if: ${{ github.event_name != 'pull_request' }}
+    if: ${{ github.event_name != 'pull_request' && (github.event_name != 'workflow_run' || needs.build.outputs.npm_published == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

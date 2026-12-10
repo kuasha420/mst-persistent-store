@@ -12,6 +12,8 @@ on:
       - '**.md'
       - '**.ts'
       - '**.tsx'
+      - '!website/**'
+      - '!e2e/**'
   pull_request:
     branches:
       - develop
@@ -23,6 +25,8 @@ on:
       - '**.md'
       - '**.ts'
       - '**.tsx'
+      - '!website/**'
+      - '!e2e/**'
     types:
       - opened
       - reopened
