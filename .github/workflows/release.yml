@@ -12,7 +12,7 @@ on:
         type: string
 
 concurrency:
-  group: release-${{ github.event.inputs.tag || github.ref }}
+  group: release-pipeline
   cancel-in-progress: false
 
 permissions: {}
@@ -125,19 +125,36 @@ jobs:
         run: |
           set -euo pipefail
 
-          FIRST_LINE="$(head -n 1 dist/module/index.js | tr -d '\r')"
-          if [ "$FIRST_LINE" != "'use client';" ]; then
-            echo "::error::Expected line 1 of dist/module/index.js to be \"'use client';\", got: $FIRST_LINE"
-            exit 1
-          fi
-
-          if grep -nE "from ['\"]react['\"]|require\(['\"]react['\"]\)" dist/typescript/core.d.ts dist/typescript/types.d.ts; then
-            echo "::error::React type reference leaked into core.d.ts or types.d.ts."
-            exit 1
-          fi
-
           node -e '
+            const fs = require("node:fs");
             const { execFileSync } = require("node:child_process");
+
+            const requiredArtifacts = [
+              "dist/module/index.js",
+              "dist/module/core.js",
+              "dist/typescript/index.d.ts",
+              "dist/typescript/core.d.ts",
+              "dist/typescript/types.d.ts",
+            ];
+            for (const artifact of requiredArtifacts) {
+              if (!fs.existsSync(artifact)) {
+                throw new Error(`Missing required build artifact: ${artifact}`);
+              }
+            }
+
+            const firstLine = fs.readFileSync("dist/module/index.js", "utf8").split(/\r?\n/, 1)[0];
+            if (firstLine !== "\x27use client\x27;") {
+              throw new Error(`Expected line 1 of dist/module/index.js to be "\x27use client\x27;", got: ${firstLine}`);
+            }
+
+            const reactPattern = /from [\x27"]react[\x27"]|require\([\x27"]react[\x27"]\)/;
+            for (const dts of ["dist/typescript/core.d.ts", "dist/typescript/types.d.ts"]) {
+              const content = fs.readFileSync(dts, "utf8");
+              if (reactPattern.test(content)) {
+                throw new Error(`React type reference leaked into ${dts}`);
+              }
+            }
+
             const out = execFileSync("npm", ["pack", "--dry-run", "--json"], { encoding: "utf8" });
             const [pack] = JSON.parse(out);
             const expectedVersion = process.env.VERSION;
@@ -152,7 +169,7 @@ jobs:
             if (bad.length > 0) {
               throw new Error(`Forbidden files in npm tarball: ${bad.join(", ")}`);
             }
-            console.log(`Verified tarball: ${pack.name}@${pack.version} (${pack.files.length} files)`);
+            console.log(`Verified build & tarball: ${pack.name}@${pack.version} (${pack.files.length} files)`);
           '
 
   publish-npm:
@@ -196,6 +213,7 @@ jobs:
         run: |
           set -euo pipefail
           yarn install --frozen-lockfile
+          yarn prepare
           FIRST_LINE="$(head -n 1 dist/module/index.js | tr -d '\r')"
           if [ "$FIRST_LINE" != "'use client';" ]; then
             echo "::error::Expected line 1 of dist/module/index.js to be \"'use client';\", got: $FIRST_LINE"
@@ -233,6 +251,7 @@ jobs:
         run: |
           set -euo pipefail
           yarn install --frozen-lockfile
+          yarn prepare
           FIRST_LINE="$(head -n 1 dist/module/index.js | tr -d '\r')"
           if [ "$FIRST_LINE" != "'use client';" ]; then
             echo "::error::Expected line 1 of dist/module/index.js to be \"'use client';\", got: $FIRST_LINE"
@@ -278,6 +297,7 @@ jobs:
         run: |
           set -euo pipefail
           yarn install --frozen-lockfile
+          yarn prepare
           FIRST_LINE="$(head -n 1 dist/module/index.js | tr -d '\r')"
           if [ "$FIRST_LINE" != "'use client';" ]; then
             echo "::error::Expected line 1 of dist/module/index.js to be \"'use client';\", got: $FIRST_LINE"
