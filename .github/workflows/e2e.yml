@@ -8,14 +8,15 @@ on:
     - cron: '0 6 * * 1'
   workflow_dispatch:
     inputs:
-      channel:
-        description: Dependency channel
+      variant:
+        description: E2E package source & version variant
         required: true
-        default: pinned
+        default: all
         type: choice
         options:
-          - pinned
-          - latest
+          - all
+          - workspace-pinned
+          - npm-latest
       target:
         description: E2E target platform
         required: true
@@ -35,19 +36,26 @@ concurrency:
 
 jobs:
   e2e:
+    name: e2e (${{ matrix.target }} / ${{ matrix.variant.name }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         target: [nextjs, vite-react, react-native, expo, vue-mobx]
+        variant:
+          - name: workspace-pinned
+            channel: pinned
+            package_source: workspace
+          - name: npm-latest
+            channel: latest
+            package_source: npm
     if: >-
       github.event_name != 'workflow_dispatch' ||
-      inputs.target == 'all' ||
-      inputs.target == matrix.target
+      ((inputs.target == 'all' || inputs.target == matrix.target) &&
+       (inputs.variant == 'all' || inputs.variant == matrix.variant.name))
     env:
-      E2E_CHANNEL: >-
-        ${{ github.event_name == 'schedule' && 'latest' || (github.event_name == 'workflow_dispatch' && inputs.channel || 'pinned') }}
+      E2E_CHANNEL: ${{ matrix.variant.channel }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -59,9 +67,11 @@ jobs:
           cache: 'yarn'
 
       - name: Install dependencies
+        if: matrix.variant.package_source == 'workspace'
         run: yarn install --frozen-lockfile
 
       - name: Build package
+        if: matrix.variant.package_source == 'workspace'
         run: yarn prepare
 
       - name: Install Playwright Chromium
@@ -70,5 +80,9 @@ jobs:
           PW_VER=$(node -p "require('./e2e/versions.json')[process.env.E2E_CHANNEL].deps.playwright")
           npx --yes "playwright@${PW_VER}" install --with-deps chromium
 
-      - name: Run E2E (${{ matrix.target }} / ${{ env.E2E_CHANNEL }})
-        run: node e2e/run-e2e.mjs --target "${{ matrix.target }}" --channel "${{ env.E2E_CHANNEL }}"
+      - name: Run E2E (${{ matrix.target }} / ${{ matrix.variant.name }})
+        run: >-
+          node e2e/run-e2e.mjs
+          --target "${{ matrix.target }}"
+          --channel "${{ matrix.variant.channel }}"
+          --package-source "${{ matrix.variant.package_source }}"

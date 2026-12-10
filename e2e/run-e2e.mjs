@@ -15,6 +15,8 @@ const VERSIONS_PATH = path.join(E2E_DIR, 'versions.json');
 function parseArgs(argv) {
   let target = 'all';
   let channel = 'pinned';
+  let packageSource = process.env.E2E_PACKAGE_SOURCE || 'workspace';
+  let packageSpec = process.env.E2E_PACKAGE_SPEC || '';
   let keep = false;
   let cache = false;
   let fresh = false;
@@ -29,6 +31,14 @@ function parseArgs(argv) {
       channel = argv[++i];
     } else if (arg.startsWith('--channel=')) {
       channel = arg.slice('--channel='.length);
+    } else if (arg === '--package-source' && argv[i + 1]) {
+      packageSource = argv[++i];
+    } else if (arg.startsWith('--package-source=')) {
+      packageSource = arg.slice('--package-source='.length);
+    } else if (arg === '--package-spec' && argv[i + 1]) {
+      packageSpec = argv[++i];
+    } else if (arg.startsWith('--package-spec=')) {
+      packageSpec = arg.slice('--package-spec='.length);
     } else if (arg === '--keep') {
       keep = true;
     } else if (arg === '--cache') {
@@ -37,7 +47,7 @@ function parseArgs(argv) {
       fresh = true;
     } else if (arg === '--help' || arg === '-h') {
       console.log(
-        'Usage: node e2e/run-e2e.mjs [--target all|nextjs|vite-react|react-native|expo|vue-mobx] [--channel pinned|latest] [--cache] [--fresh] [--keep]'
+        'Usage: node e2e/run-e2e.mjs [--target all|nextjs|vite-react|react-native|expo|vue-mobx] [--channel pinned|latest] [--package-source workspace|npm] [--package-spec <spec>] [--cache] [--fresh] [--keep]'
       );
       process.exit(0);
     } else {
@@ -53,9 +63,22 @@ function parseArgs(argv) {
   if (channel !== 'pinned' && channel !== 'latest') {
     throw new Error(`Invalid --channel "${channel}". Expected "pinned" or "latest".`);
   }
+  if (packageSource !== 'workspace' && packageSource !== 'npm') {
+    throw new Error(`Invalid --package-source "${packageSource}". Expected "workspace" or "npm".`);
+  }
 
+  const resolvedPackageSpec =
+    packageSource === 'npm' ? packageSpec || 'mst-persistent-store@latest' : packageSpec;
   const targets = target === 'all' ? [...ALL_TARGETS] : [target];
-  return { targets, channel, keep, cache, fresh };
+  return {
+    targets,
+    channel,
+    packageSource,
+    packageSpec: resolvedPackageSpec,
+    keep,
+    cache,
+    fresh,
+  };
 }
 
 function runCmd(cmd, args, cwd, extraEnv = {}) {
@@ -120,7 +143,8 @@ function prepareTargetApp({
   appName,
   targetName,
   workspaceDir,
-  tarballPath,
+  packageSource,
+  installSpec,
   useCache,
   fresh,
   generateAndInstall,
@@ -131,8 +155,16 @@ function prepareTargetApp({
   }
   const isWarm = useCache && !fresh && fs.existsSync(path.join(appDir, 'node_modules'));
   if (isWarm) {
-    console.log(`[cache] Reusing ${appDir}; refreshing tarball + overlay...`);
-    installPackedPackage(appDir, tarballPath);
+    console.log(`[cache] Reusing ${appDir}; refreshing ${packageSource} package + overlay...`);
+    if (packageSource === 'workspace') {
+      installPackedPackage(appDir, installSpec);
+    } else {
+      runCmd(
+        'npm',
+        ['install', '--no-save', '--registry=https://registry.npmjs.org', installSpec],
+        appDir
+      );
+    }
     copyDirRecursive(path.join(OVERLAYS_DIR, targetName), appDir);
   } else {
     if (fs.existsSync(appDir)) {
@@ -140,6 +172,21 @@ function prepareTargetApp({
     }
     generateAndInstall(appDir);
   }
+
+  const installedPkgPath = path.join(
+    appDir,
+    'node_modules',
+    'mst-persistent-store',
+    'package.json'
+  );
+  if (!fs.existsSync(installedPkgPath)) {
+    throw new Error(`Missing installed mst-persistent-store package at ${installedPkgPath}`);
+  }
+  const installedPkg = JSON.parse(fs.readFileSync(installedPkgPath, 'utf8'));
+  console.log(
+    `[pkg] ${targetName}: mst-persistent-store@${installedPkg.version} (source=${packageSource})`
+  );
+
   return appDir;
 }
 
@@ -200,14 +247,17 @@ function patchRnJestConfig(appDir) {
   fs.writeFileSync(jestConfigPath, content, 'utf8');
 }
 
-function runNextjs(workspaceDir, tarballPath, config, pwModulePath, cacheOpts) {
+function runNextjs(workspaceDir, pkgOpts, config, pwModulePath, cacheOpts) {
   const appName = 'nextjs-app';
+  const { packageSource, installSpec } = pkgOpts;
+  const registryArgs = packageSource === 'npm' ? ['--registry=https://registry.npmjs.org'] : [];
   const { cli, deps } = config;
   const appDir = prepareTargetApp({
     appName,
     targetName: 'nextjs',
     workspaceDir,
-    tarballPath,
+    packageSource,
+    installSpec,
     ...cacheOpts,
     generateAndInstall: (dir) => {
       runCmd(
@@ -233,7 +283,8 @@ function runNextjs(workspaceDir, tarballPath, config, pwModulePath, cacheOpts) {
         'npm',
         [
           'install',
-          tarballPath,
+          ...registryArgs,
+          installSpec,
           `mobx@${deps.mobx}`,
           `mobx-state-tree@${deps.mobxStateTree}`,
           `mobx-react-lite@${deps.mobxReactLite}`,
@@ -248,14 +299,17 @@ function runNextjs(workspaceDir, tarballPath, config, pwModulePath, cacheOpts) {
   runCmd('node', ['e2e.mjs'], appDir, { PW_MODULE_PATH: pwModulePath });
 }
 
-function runViteReact(workspaceDir, tarballPath, config, pwModulePath, cacheOpts) {
+function runViteReact(workspaceDir, pkgOpts, config, pwModulePath, cacheOpts) {
   const appName = 'vite-react-app';
+  const { packageSource, installSpec } = pkgOpts;
+  const registryArgs = packageSource === 'npm' ? ['--registry=https://registry.npmjs.org'] : [];
   const { cli, deps } = config;
   const appDir = prepareTargetApp({
     appName,
     targetName: 'vite-react',
     workspaceDir,
-    tarballPath,
+    packageSource,
+    installSpec,
     ...cacheOpts,
     generateAndInstall: (dir) => {
       runCmd(
@@ -276,7 +330,8 @@ function runViteReact(workspaceDir, tarballPath, config, pwModulePath, cacheOpts
         'npm',
         [
           'install',
-          tarballPath,
+          ...registryArgs,
+          installSpec,
           `mobx@${deps.mobx}`,
           `mobx-state-tree@${deps.mobxStateTree}`,
           `mobx-react-lite@${deps.mobxReactLite}`,
@@ -291,14 +346,17 @@ function runViteReact(workspaceDir, tarballPath, config, pwModulePath, cacheOpts
   runCmd('node', ['e2e.mjs'], appDir, { PW_MODULE_PATH: pwModulePath });
 }
 
-function runReactNative(workspaceDir, tarballPath, config, cacheOpts) {
+function runReactNative(workspaceDir, pkgOpts, config, cacheOpts) {
   const appName = 'rn-app';
+  const { packageSource, installSpec } = pkgOpts;
+  const registryArgs = packageSource === 'npm' ? ['--registry=https://registry.npmjs.org'] : [];
   const { cli, deps } = config;
   const appDir = prepareTargetApp({
     appName,
     targetName: 'react-native',
     workspaceDir,
-    tarballPath,
+    packageSource,
+    installSpec,
     ...cacheOpts,
     generateAndInstall: (dir) => {
       const initArgs = [
@@ -322,7 +380,8 @@ function runReactNative(workspaceDir, tarballPath, config, cacheOpts) {
         'npm',
         [
           'install',
-          tarballPath,
+          ...registryArgs,
+          installSpec,
           `mobx@${deps.mobx}`,
           `mobx-state-tree@${deps.mobxStateTree}`,
           `mobx-react-lite@${deps.mobxReactLite}`,
@@ -338,14 +397,17 @@ function runReactNative(workspaceDir, tarballPath, config, cacheOpts) {
   runCmd('npx', ['jest'], appDir);
 }
 
-function runExpo(workspaceDir, tarballPath, config, cacheOpts) {
+function runExpo(workspaceDir, pkgOpts, config, cacheOpts) {
   const appName = 'expo-app';
+  const { packageSource, installSpec } = pkgOpts;
+  const registryArgs = packageSource === 'npm' ? ['--registry=https://registry.npmjs.org'] : [];
   const { cli, deps } = config;
   const appDir = prepareTargetApp({
     appName,
     targetName: 'expo',
     workspaceDir,
-    tarballPath,
+    packageSource,
+    installSpec,
     ...cacheOpts,
     generateAndInstall: (dir) => {
       runCmd(
@@ -368,7 +430,8 @@ function runExpo(workspaceDir, tarballPath, config, cacheOpts) {
         'npm',
         [
           'install',
-          tarballPath,
+          ...registryArgs,
+          installSpec,
           `mobx@${deps.mobx}`,
           `mobx-state-tree@${deps.mobxStateTree}`,
           `mobx-react-lite@${deps.mobxReactLite}`,
@@ -390,14 +453,17 @@ function runExpo(workspaceDir, tarballPath, config, cacheOpts) {
   runCmd('npx', ['expo', 'export', '--platform', 'web'], appDir);
 }
 
-function runVueMobx(workspaceDir, tarballPath, config, pwModulePath, cacheOpts) {
+function runVueMobx(workspaceDir, pkgOpts, config, pwModulePath, cacheOpts) {
   const appName = 'vue-mobx-app';
+  const { packageSource, installSpec } = pkgOpts;
+  const registryArgs = packageSource === 'npm' ? ['--registry=https://registry.npmjs.org'] : [];
   const { cli, deps } = config;
   const appDir = prepareTargetApp({
     appName,
     targetName: 'vue-mobx',
     workspaceDir,
-    tarballPath,
+    packageSource,
+    installSpec,
     ...cacheOpts,
     generateAndInstall: (dir) => {
       runCmd(
@@ -416,7 +482,13 @@ function runVueMobx(workspaceDir, tarballPath, config, pwModulePath, cacheOpts) 
       runCmd('npm', ['install'], dir);
       runCmd(
         'npm',
-        ['install', tarballPath, `mobx@${deps.mobx}`, `mobx-state-tree@${deps.mobxStateTree}`],
+        [
+          'install',
+          ...registryArgs,
+          installSpec,
+          `mobx@${deps.mobx}`,
+          `mobx-state-tree@${deps.mobxStateTree}`,
+        ],
         dir
       );
     },
@@ -444,8 +516,9 @@ function normalizeChannelConfig(rawChannel) {
   };
 }
 
-function printSummary(results) {
+function printSummary(results, { channel, packageSource, installSpec }) {
   console.log('\n==================== E2E SUMMARY ====================');
+  console.log(`Source: ${packageSource} (${installSpec}) | Channel: ${channel}`);
   console.log('Target         | Status | Duration');
   console.log('---------------|--------|---------');
   for (const r of results) {
@@ -457,28 +530,34 @@ function printSummary(results) {
 }
 
 function main() {
-  const { targets, channel, keep, cache, fresh } = parseArgs(process.argv.slice(2));
+  const { targets, channel, packageSource, packageSpec, keep, cache, fresh } = parseArgs(
+    process.argv.slice(2)
+  );
   const versions = JSON.parse(fs.readFileSync(VERSIONS_PATH, 'utf8'));
   const config = normalizeChannelConfig(versions[channel]);
 
   const workspaceDir = cache
-    ? path.join(E2E_DIR, '.workspaces', channel)
+    ? path.join(E2E_DIR, '.workspaces', `${channel}-${packageSource}`)
     : fs.mkdtempSync(path.join(os.tmpdir(), 'mst-e2e-'));
   if (cache) {
     fs.mkdirSync(workspaceDir, { recursive: true });
   }
-  console.log(
-    `E2E workspace: ${workspaceDir} (channel=${channel}, cache=${cache}, fresh=${fresh}, targets=${targets.join(',')})`
-  );
 
   const results = [];
   let hasFailure = false;
   const cacheOpts = { useCache: cache, fresh };
+  let installSpec = packageSpec;
 
   try {
-    const tarballPath = packTarball(workspaceDir);
-    console.log(`Packed tarball: ${tarballPath}`);
+    if (packageSource === 'workspace') {
+      installSpec = packTarball(workspaceDir);
+      console.log(`Packed tarball: ${installSpec}`);
+    }
+    console.log(
+      `E2E workspace: ${workspaceDir} (channel=${channel}, packageSource=${packageSource}, installSpec=${installSpec}, cache=${cache}, fresh=${fresh}, targets=${targets.join(',')})`
+    );
 
+    const pkgOpts = { packageSource, installSpec };
     const needsPlaywright = targets.some((t) => WEB_TARGETS.has(t));
     const pwModulePath = needsPlaywright
       ? ensurePlaywright(workspaceDir, config.deps.playwright, cache)
@@ -488,15 +567,15 @@ function main() {
       const start = Date.now();
       try {
         if (target === 'nextjs') {
-          runNextjs(workspaceDir, tarballPath, config, pwModulePath, cacheOpts);
+          runNextjs(workspaceDir, pkgOpts, config, pwModulePath, cacheOpts);
         } else if (target === 'vite-react') {
-          runViteReact(workspaceDir, tarballPath, config, pwModulePath, cacheOpts);
+          runViteReact(workspaceDir, pkgOpts, config, pwModulePath, cacheOpts);
         } else if (target === 'react-native') {
-          runReactNative(workspaceDir, tarballPath, config, cacheOpts);
+          runReactNative(workspaceDir, pkgOpts, config, cacheOpts);
         } else if (target === 'expo') {
-          runExpo(workspaceDir, tarballPath, config, cacheOpts);
+          runExpo(workspaceDir, pkgOpts, config, cacheOpts);
         } else if (target === 'vue-mobx') {
-          runVueMobx(workspaceDir, tarballPath, config, pwModulePath, cacheOpts);
+          runVueMobx(workspaceDir, pkgOpts, config, pwModulePath, cacheOpts);
         }
         results.push({ target, status: 'PASS', durationSec: (Date.now() - start) / 1000 });
       } catch (err) {
@@ -506,7 +585,7 @@ function main() {
       }
     }
   } finally {
-    printSummary(results);
+    printSummary(results, { channel, packageSource, installSpec });
     if (cache) {
       console.log(`Cached E2E workspace: ${workspaceDir}`);
     } else if (keep) {
