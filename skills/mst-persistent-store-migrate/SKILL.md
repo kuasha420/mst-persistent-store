@@ -65,7 +65,7 @@ Follow this workflow when the user asks to upgrade an existing `mst-persistent-s
   - Set `version` + `migrate(persistedSnapshot, persistedVersion)` to store snapshots in a versioned envelope (`__mstPersistentStoreVersion`).
   - Existing unversioned v3 snapshots are passed to `migrate` with `persistedVersion = 0`.
   - Note: in `mobx-state-tree@9`, `NODE_ENV=production` disables `applySnapshot` typechecking, making `version` + `migrate` essential for production schema evolution (`partialHydration` is primarily a dev-mode safety net).
-- **`onHydrate(store, meta)`**: Now receives `meta: { isPartial, persistedVersion? }`.
+- **`onHydrate(store, meta)`**: Now receives `meta: { isPartial, persistedVersion?, recoveredPaths }`.
 - **`partialize`**: Optional `(snapshot) => PartialDeep<SnapshotIn<T>>` transform applied before `disallowList` and storage writes.
 - **React 19 Compiler**: If `babel-plugin-react-compiler` is enabled, add `'use no memo';` inside `observer()` components.
 

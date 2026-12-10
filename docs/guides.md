@@ -227,7 +227,7 @@ createPersistentStore(RootStore, {
 - **`version`**: When set, snapshots are stored inside a versioned envelope (`{ __mstPersistentStoreVersion: version, snapshot }`).
 - **`migrate(persistedSnapshot, persistedVersion)`**: Sync or async hook invoked whenever `persistedVersion !== version`. Legacy unversioned v3 payloads (plain snapshot objects without an envelope) are passed with `persistedVersion = 0`.
 - **`partialHydration`** (default `true`): When a persisted snapshot contains invalid or removed fields, MST's runtime type tree is used to surgically recover valid fields instead of discarding the entire stored state. Set `partialHydration: false` to fail strictly on any schema mismatch.
-- **`onHydrate(store, meta)`**: Invoked after hydration completes with `meta: { isPartial, persistedVersion? }`.
+- **`onHydrate(store, meta)`**: Invoked after hydration completes with `meta: { isPartial, persistedVersion?, recoveredPaths }`, where `recoveredPaths` is an array of JSON-pointer paths (e.g. `['/settings/theme']`) recovered during partial hydration.
 - **`onHydrationError(error, context)`**: Invoked when reading, migrating, hydrating, or running `onHydrate` throws, with `context: { phase: 'read' | 'migrate' | 'hydrate' | 'onHydrate', storageKey, persistedVersion? }`.
 - **`clearStorageOnError`** (default `false`): Set to `true` to automatically delete the persisted entry if hydration fails.
 
