@@ -1,5 +1,5 @@
 declare const __DEV__: boolean | undefined;
-declare const process: { env?: { NODE_ENV?: string } } | undefined;
+declare const process: { env: { NODE_ENV?: string } };
 
 const isDev = (): boolean => {
   try {
@@ -7,12 +7,9 @@ const isDev = (): boolean => {
       return __DEV__;
     }
 
-    if (
-      typeof process !== 'undefined' &&
-      typeof process?.env?.NODE_ENV === 'string' &&
-      process.env.NODE_ENV.length > 0
-    ) {
-      return process.env.NODE_ENV === 'development';
+    const nodeEnv = process.env.NODE_ENV;
+    if (typeof nodeEnv === 'string' && nodeEnv.length > 0) {
+      return nodeEnv === 'development';
     }
 
     return false;

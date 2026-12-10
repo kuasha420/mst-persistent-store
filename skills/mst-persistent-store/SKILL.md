@@ -34,7 +34,7 @@ const [PersistentStoreProvider, usePersistentStore, control] = createPersistentS
 
 ### Framework-Agnostic (`mst-persistent-store/core`)
 
-`createPersistentStoreCore(store, options)` returns `{ store, start, rehydrate, flush, clearStorage, getHydrationStatus, subscribeHydrationStatus, hydrationPromise }` with zero React imports. Call `const dispose = await core.start()` to hydrate, enable devtools, and subscribe; call `dispose()` on teardown. Also exports `hydrateStore`.
+`createPersistentStoreCore(store, options)` returns `{ store, start, stop, rehydrate, flush, clearStorage, getHydrationStatus, subscribeHydrationStatus, hydrationPromise }` with zero React imports. Call `const dispose = await core.start({ signal })` to hydrate, enable devtools, and subscribe; call `dispose()` or `core.stop()` on teardown (also cancels in-flight startup). Also exports `hydrateStore`.
 
 ### Storage Adapters
 

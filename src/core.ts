@@ -32,7 +32,11 @@ export interface PersistentStoreCore<T extends IAnyModelType> {
    * Hydrate from storage (unless `skipHydration` is true), enable devtools, and subscribe to snapshot updates.
    * Returns a `dispose` function that cancels in-flight setup and tears down subscriptions.
    */
-  start: () => Promise<() => void>;
+  start: (options?: { signal?: AbortSignal }) => Promise<() => void>;
+  /**
+   * Cancel any in-flight `start()` setup and tear down active subscriptions.
+   */
+  stop: () => void;
   /**
    * Manually trigger hydration from storage into the store.
    */
@@ -76,6 +80,7 @@ export function createPersistentStoreCore<T extends IAnyModelType>(
   const statusStore = createHydrationStatusStore();
   const session = createPersistenceSession(store, storeInstance, config, statusStore);
 
+  let activeDispose: (() => void) | null = null;
   let resolveInitialHydration: (() => void) | null = null;
   const initialHydrationPromise = config.skipHydration
     ? Promise.resolve()
@@ -83,7 +88,9 @@ export function createPersistentStoreCore<T extends IAnyModelType>(
         resolveInitialHydration = resolve;
       });
 
-  const start = async (): Promise<() => void> => {
+  const start = async (startOptions?: { signal?: AbortSignal }): Promise<() => void> => {
+    activeDispose?.();
+
     let disposed = false;
     const teardown: Array<() => void> = [];
     const isCancelled = () => disposed;
@@ -93,10 +100,28 @@ export function createPersistentStoreCore<T extends IAnyModelType>(
         return;
       }
       disposed = true;
+      startOptions?.signal?.removeEventListener('abort', dispose);
       for (const fn of teardown) {
         fn();
       }
+      if (activeDispose === dispose) {
+        activeDispose = null;
+      }
+      if (!config.skipHydration) {
+        resolveInitialHydration?.();
+        resolveInitialHydration = null;
+      }
     };
+
+    activeDispose = dispose;
+
+    if (startOptions?.signal) {
+      if (startOptions.signal.aborted) {
+        dispose();
+        return dispose;
+      }
+      startOptions.signal.addEventListener('abort', dispose, { once: true });
+    }
 
     if (!config.skipHydration) {
       await session.hydrate(isCancelled);
@@ -126,6 +151,10 @@ export function createPersistentStoreCore<T extends IAnyModelType>(
     return dispose;
   };
 
+  const stop = (): void => {
+    activeDispose?.();
+  };
+
   const rehydrate = (): Promise<void> => {
     const promise = session.hydrate().finally(() => {
       resolveInitialHydration?.();
@@ -138,6 +167,7 @@ export function createPersistentStoreCore<T extends IAnyModelType>(
   const core: PersistentStoreCore<T> = {
     store: storeInstance,
     start,
+    stop,
     rehydrate,
     flush: session.flush,
     clearStorage: session.clearStorage,
