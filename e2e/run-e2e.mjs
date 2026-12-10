@@ -90,12 +90,6 @@ function copyDirRecursive(srcDir, destDir) {
   }
 }
 
-function hasCachedChromium() {
-  const cacheDir = path.join(os.homedir(), '.cache', 'ms-playwright');
-  if (!fs.existsSync(cacheDir)) return false;
-  return fs.readdirSync(cacheDir).some((d) => d.startsWith('chromium-'));
-}
-
 function ensurePlaywright(workspaceDir, pwVersion, useCache) {
   const pwDir = path.join(workspaceDir, '_pw');
   const pwModulePath = path.join(pwDir, 'node_modules', 'playwright');
@@ -108,15 +102,8 @@ function ensurePlaywright(workspaceDir, pwVersion, useCache) {
     path.join(pwDir, 'package.json'),
     JSON.stringify({ name: 'mst-e2e-pw', private: true, type: 'module' }, null, 2)
   );
-  const cached = hasCachedChromium();
-  runCmd('npm', ['install', '--no-save', `playwright@${pwVersion}`], pwDir, {
-    PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: cached ? '1' : '0',
-  });
-  if (!cached) {
-    runCmd('npx', ['playwright', 'install', 'chromium'], pwDir);
-  } else {
-    console.log('Reusing cached Chromium from ~/.cache/ms-playwright/chromium-*');
-  }
+  runCmd('npm', ['install', '--no-save', `playwright@${pwVersion}`], pwDir);
+  runCmd('npx', ['playwright', 'install', 'chromium'], pwDir);
   return pwModulePath;
 }
 
