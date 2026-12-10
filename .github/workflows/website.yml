@@ -42,20 +42,44 @@ jobs:
   build:
     if: >-
       github.event_name != 'workflow_run' || (
-        github.event.workflow_run.conclusion == 'success' &&
-        !(startsWith(github.event.workflow_run.head_branch, 'v') && contains(github.event.workflow_run.head_branch, '-'))
+        github.event.workflow_run.conclusion != 'cancelled' &&
+        (
+          (startsWith(github.event.workflow_run.head_branch, 'v4.') && !contains(github.event.workflow_run.head_branch, '-')) ||
+          github.event.workflow_run.event == 'workflow_dispatch'
+        )
       )
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
+      actions: read
       contents: read
+    outputs:
+      npm_published: ${{ steps.npm_gate.outputs.npm_published }}
     steps:
+      - name: Check npm publish status
+        id: npm_gate
+        if: ${{ github.event_name == 'workflow_run' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WORKFLOW_RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          set -euo pipefail
+          CONCLUSION="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${WORKFLOW_RUN_ID}/jobs" --jq '[.jobs[] | select(.name == "Publish to npm (OIDC)") | .conclusion][0] // ""')"
+          echo "Publish to npm (OIDC) conclusion: ${CONCLUSION:-unknown}"
+          if [ "$CONCLUSION" = "success" ]; then
+            echo "npm_published=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "npm_published=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Checkout
+        if: ${{ github.event_name != 'workflow_run' || steps.npm_gate.outputs.npm_published == 'true' }}
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event_name == 'workflow_run' && 'develop' || '' }}
+          ref: ${{ github.event_name == 'workflow_run' && 'develop' || github.sha }}
 
       - name: Setup Node
+        if: ${{ github.event_name != 'workflow_run' || steps.npm_gate.outputs.npm_published == 'true' }}
         uses: actions/setup-node@v4
         with:
           node-version-file: '.nvmrc'
@@ -63,10 +87,11 @@ jobs:
           cache-dependency-path: 'website/package-lock.json'
 
       - name: Install website dependencies
+        if: ${{ github.event_name != 'workflow_run' || steps.npm_gate.outputs.npm_published == 'true' }}
         run: npm --prefix website ci
 
       - name: Refresh mst-persistent-store from npm
-        if: ${{ github.event_name == 'workflow_run' || (github.event_name == 'workflow_dispatch' && inputs.refresh_package) }}
+        if: ${{ (github.event_name == 'workflow_run' && steps.npm_gate.outputs.npm_published == 'true') || (github.event_name == 'workflow_dispatch' && inputs.refresh_package) }}
         env:
           RELEASE_HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
         run: |
@@ -117,6 +142,7 @@ jobs:
           echo "Refreshed website dependency to mst-persistent-store@${INSTALLED_VER}"
 
       - name: Verify installed mst-persistent-store version
+        if: ${{ github.event_name != 'workflow_run' || steps.npm_gate.outputs.npm_published == 'true' }}
         run: |
           set -euo pipefail
           PKG_VER="$(node -p "require('./website/node_modules/mst-persistent-store/package.json').version")"
@@ -127,12 +153,15 @@ jobs:
           fi
 
       - name: Type-check website
+        if: ${{ github.event_name != 'workflow_run' || steps.npm_gate.outputs.npm_published == 'true' }}
         run: npm --prefix website run type-check
 
       - name: Build website
+        if: ${{ github.event_name != 'workflow_run' || steps.npm_gate.outputs.npm_published == 'true' }}
         run: npm --prefix website run build
 
       - name: Verify built website assets
+        if: ${{ github.event_name != 'workflow_run' || steps.npm_gate.outputs.npm_published == 'true' }}
         run: |
           set -euo pipefail
           node -e '
@@ -170,7 +199,7 @@ jobs:
           '
 
       - name: Upload built website artifact
-        if: ${{ github.event_name != 'pull_request' }}
+        if: ${{ github.event_name != 'pull_request' && (github.event_name != 'workflow_run' || steps.npm_gate.outputs.npm_published == 'true') }}
         uses: actions/upload-artifact@v4
         with:
           name: website-dist
@@ -179,7 +208,7 @@ jobs:
 
   deploy:
     needs: build
-    if: ${{ github.event_name != 'pull_request' }}
+    if: ${{ github.event_name != 'pull_request' && (github.event_name != 'workflow_run' || needs.build.outputs.npm_published == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
