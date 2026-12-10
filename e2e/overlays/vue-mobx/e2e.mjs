@@ -69,6 +69,52 @@ function assertZeroReactInBundle(distDir) {
   }
 }
 
+async function stopServer(proc) {
+  if (!proc) return;
+  if (proc.exitCode !== null || proc.killed) {
+    proc.stdout?.destroy();
+    proc.stderr?.destroy();
+    return;
+  }
+
+  const isPosix = process.platform !== 'win32';
+  const sendSignal = (signal) => {
+    try {
+      if (isPosix && proc.pid) {
+        process.kill(-proc.pid, signal);
+      } else {
+        proc.kill(signal);
+      }
+    } catch (err) {
+      if (err && err.code !== 'ESRCH') {
+        throw err;
+      }
+    }
+  };
+
+  await new Promise((resolve) => {
+    let settled = false;
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve();
+    };
+    proc.once('close', done);
+    const timer = setTimeout(() => {
+      if (proc.exitCode === null) {
+        sendSignal('SIGKILL');
+      }
+      done();
+    }, 1500);
+    sendSignal('SIGTERM');
+  });
+
+  proc.stdout?.destroy();
+  proc.stderr?.destroy();
+  proc.unref();
+}
+
 async function main() {
   assertZeroReactInBundle(path.join(APP_DIR, 'dist'));
   console.log('PASS [0/6]: Zero-React assertion verified on built dist/assets/*.js');
@@ -79,6 +125,7 @@ async function main() {
 
   const previewProc = spawn('npx', ['vite', 'preview', '--port', String(port), '--strictPort', '--host', '127.0.0.1'], {
     cwd: APP_DIR,
+    detached: process.platform !== 'win32',
     stdio: ['ignore', 'pipe', 'pipe'],
   });
 
@@ -279,8 +326,8 @@ async function main() {
     assert.equal(pageErrors.length, 0, `Unexpected page errors: ${pageErrors.join('; ')}`);
     console.log(`ALL_E2E_PASSED: ${passed}/6 checks, consoleErrors=0, pageErrors=0`);
   } finally {
-    if (browser) await browser.close();
-    previewProc.kill('SIGTERM');
+    await browser?.close();
+    await stopServer(previewProc);
   }
 }
 

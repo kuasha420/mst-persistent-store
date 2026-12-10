@@ -53,6 +53,52 @@ async function waitForServer(url, timeoutMs = 15000) {
   throw new Error(`Server at ${url} did not become ready within ${timeoutMs}ms`);
 }
 
+async function stopServer(proc) {
+  if (!proc) return;
+  if (proc.exitCode !== null || proc.killed) {
+    proc.stdout?.destroy();
+    proc.stderr?.destroy();
+    return;
+  }
+
+  const isPosix = process.platform !== 'win32';
+  const sendSignal = (signal) => {
+    try {
+      if (isPosix && proc.pid) {
+        process.kill(-proc.pid, signal);
+      } else {
+        proc.kill(signal);
+      }
+    } catch (err) {
+      if (err && err.code !== 'ESRCH') {
+        throw err;
+      }
+    }
+  };
+
+  await new Promise((resolve) => {
+    let settled = false;
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve();
+    };
+    proc.once('close', done);
+    const timer = setTimeout(() => {
+      if (proc.exitCode === null) {
+        sendSignal('SIGKILL');
+      }
+      done();
+    }, 1500);
+    sendSignal('SIGTERM');
+  });
+
+  proc.stdout?.destroy();
+  proc.stderr?.destroy();
+  proc.unref();
+}
+
 async function run() {
   const port = await getFreePort();
   const baseUrl = `http://127.0.0.1:${port}`;
@@ -60,6 +106,7 @@ async function run() {
 
   const server = spawn('npx', ['next', 'start', '-p', String(port)], {
     cwd: APP_DIR,
+    detached: process.platform !== 'win32',
     stdio: ['ignore', 'pipe', 'pipe'],
     env: { ...process.env, NODE_ENV: 'production' },
   });
@@ -375,7 +422,7 @@ async function run() {
       console.error('DIAGNOSTIC consoleErrors:', consoleErrors);
     }
     await browser?.close();
-    server.kill('SIGTERM');
+    await stopServer(server);
   }
 }
 
