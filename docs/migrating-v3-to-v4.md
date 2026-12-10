@@ -153,4 +153,4 @@ In v3, hydration errors cleared stored data by default. In v4, stored data is pr
 
 ### 8. Versioned migrations & `onHydrate` metadata
 
-`onHydrate(store, meta)` now receives `meta: { isPartial, persistedVersion? }`. If you enable `version`, existing unversioned v3 snapshots are passed to `migrate(persisted, fromVersion)` with `fromVersion = 0`.
+`onHydrate(store, meta)` now receives `meta: { isPartial, persistedVersion?, recoveredPaths }`. If you enable `version`, existing unversioned v3 snapshots are passed to `migrate(persisted, fromVersion)` with `fromVersion = 0`.

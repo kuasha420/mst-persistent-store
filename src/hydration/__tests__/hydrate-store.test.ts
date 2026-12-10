@@ -530,4 +530,186 @@ describe('hydrateStore', () => {
       expect(getSnapshot(store)).toEqual({ name: 'initial', count: 7 });
     }
   );
+
+  it('recovers deep invalid leaf inside types.late() recursive tree while preserving valid siblings', () => {
+    interface TreeNodeModel {
+      name: string;
+      weight: number;
+      children: TreeNodeModel[];
+    }
+    const TreeNode: IAnyModelType = types.model('TreeNode', {
+      name: types.string,
+      weight: types.optional(types.number, 1),
+      children: types.optional(types.array(types.late((): typeof TreeNode => TreeNode)), []),
+    });
+
+    const store = TreeNode.create({
+      name: 'root',
+      weight: 10,
+      children: [
+        {
+          name: 'branch-a',
+          weight: 2,
+          children: [{ name: 'leaf-a', weight: 3, children: [] }],
+        },
+      ],
+    });
+
+    const res = hydrateStore(TreeNode, store, {
+      name: 'root-hydrated',
+      weight: 20,
+      children: [
+        {
+          name: 'branch-a',
+          weight: 5,
+          children: [
+            {
+              name: 'leaf-a',
+              weight: 'bad-weight',
+              children: [],
+            },
+          ],
+        },
+        {
+          name: 'branch-b',
+          weight: 8,
+          children: [],
+        },
+      ],
+    });
+
+    expect(res.status).toBe('partial');
+    expect(res.recoveredPaths).toContain('/children/0/children/0/weight');
+    const snap = getSnapshot(store) as TreeNodeModel;
+    expect(snap.name).toBe('root-hydrated');
+    expect(snap.weight).toBe(20);
+    expect(snap.children[0].weight).toBe(5);
+    expect(snap.children[0].children[0].name).toBe('leaf-a');
+    expect(snap.children[0].children[0].weight).toBe(1);
+    expect(snap.children[1]).toEqual({ name: 'branch-b', weight: 8, children: [] });
+  });
+
+  it('preserves valid types.custom values and falls back cleanly on invalid types.custom values', () => {
+    const IsoDate = types.custom<string, Date>({
+      name: 'IsoDate',
+      fromSnapshot(value) {
+        if (typeof value !== 'string' || Number.isNaN(Date.parse(value))) {
+          throw new Error('Invalid ISO date');
+        }
+        return new Date(value);
+      },
+      toSnapshot(value) {
+        return value.toISOString();
+      },
+      isTargetType(value): value is Date {
+        return value instanceof Date;
+      },
+      getValidationMessage(value) {
+        if (typeof value === 'string' && !Number.isNaN(Date.parse(value))) {
+          return '';
+        }
+        return 'Expected valid ISO date string';
+      },
+    });
+
+    const EventStore = types.model('EventStore', {
+      title: types.string,
+      createdAt: IsoDate,
+      updatedAt: IsoDate,
+    });
+
+    const initialCreated = '2025-01-01T00:00:00.000Z';
+    const initialUpdated = '2025-01-02T00:00:00.000Z';
+    const store = EventStore.create({
+      title: 'Initial',
+      createdAt: initialCreated,
+      updatedAt: initialUpdated,
+    });
+
+    const res = hydrateStore(EventStore, store, {
+      title: 'Hydrated',
+      createdAt: '2026-06-15T12:00:00.000Z',
+      updatedAt: 'not-a-date',
+    });
+
+    expect(res.status).toBe('partial');
+    expect(res.recoveredPaths).toEqual(['/updatedAt']);
+    expect(store.title).toBe('Hydrated');
+    expect(store.createdAt.toISOString()).toBe('2026-06-15T12:00:00.000Z');
+    expect(store.updatedAt.toISOString()).toBe(initialUpdated);
+  });
+
+  it('handles types.refinement inside types.union and types.optional cleanly', () => {
+    const PositiveInt = types.refinement(
+      'PositiveInt',
+      types.number,
+      (val) => Number.isInteger(val) && val > 0
+    );
+    const ConfigStore = types.model('ConfigStore', {
+      retries: types.optional(PositiveInt, 3),
+      portOrAuto: types.union(PositiveInt, types.literal('auto')),
+    });
+
+    const store = ConfigStore.create({
+      retries: 3,
+      portOrAuto: 'auto',
+    });
+
+    // Valid values kept
+    const okRes = hydrateStore(ConfigStore, store, {
+      retries: 5,
+      portOrAuto: 8080,
+    });
+    expect(okRes).toEqual({ status: 'full', recoveredPaths: [] });
+    expect(store.retries).toBe(5);
+    expect(store.portOrAuto).toBe(8080);
+
+    // Failing refinements recover cleanly
+    const partialRes = hydrateStore(ConfigStore, store, {
+      retries: -2,
+      portOrAuto: 0,
+    });
+    expect(partialRes.status).toBe('partial');
+    expect(partialRes.recoveredPaths).toEqual(expect.arrayContaining(['/retries', '/portOrAuto']));
+    expect(store.retries).toBe(3);
+    expect(store.portOrAuto).toBe(8080);
+  });
+
+  it('handles escaped / and ~ map keys with sibling corruption and valid/dangling references', () => {
+    const Flag = types.model('Flag', {
+      id: types.identifier,
+      enabled: types.boolean,
+    });
+    const FlagStore = types.model('FlagStore', {
+      flags: types.map(Flag),
+      primary: types.maybe(types.reference(Flag)),
+      secondary: types.maybe(types.reference(Flag)),
+    });
+
+    const store = FlagStore.create({
+      flags: {
+        'feature/beta': { id: 'feature/beta', enabled: true },
+        'user~mode': { id: 'user~mode', enabled: false },
+      },
+      primary: 'feature/beta',
+      secondary: 'user~mode',
+    });
+
+    const res = hydrateStore(FlagStore, store, {
+      flags: {
+        'feature/beta': { id: 'feature/beta', enabled: true },
+        'user~mode': { id: 'user~mode', enabled: 'invalid-bool' },
+      },
+      primary: 'feature/beta',
+      secondary: 'user~mode',
+    });
+
+    expect(res.status).toBe('partial');
+    expect(res.recoveredPaths).toContain('/flags/user~0mode/enabled');
+    expect(res.recoveredPaths).toContain('/secondary');
+    expect(store.flags.get('feature/beta')?.enabled).toBe(true);
+    expect(store.flags.get('user~mode')).toBeUndefined();
+    expect(store.primary?.id).toBe('feature/beta');
+    expect(store.secondary).toBeUndefined();
+  });
 });

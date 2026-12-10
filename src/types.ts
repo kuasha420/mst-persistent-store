@@ -24,6 +24,7 @@ export interface HydrationStatusSnapshot {
 export interface HydrationMeta {
   isPartial: boolean;
   persistedVersion?: number;
+  recoveredPaths: string[];
 }
 
 /**

@@ -327,6 +327,7 @@ export const createPersistenceSession = <T extends IAnyModelType>(
       }
 
       let isPartial = false;
+      let recoveredPaths: string[] = [];
 
       if (rawData !== null && rawData !== undefined) {
         logger('Hydrating Store from Storage');
@@ -336,6 +337,7 @@ export const createPersistenceSession = <T extends IAnyModelType>(
         }
         persistedVersion = applied.persistedVersion;
         isPartial = applied.result?.status === 'partial';
+        recoveredPaths = applied.result?.recoveredPaths ?? [];
 
         if (isPartial) {
           logger('WARNING! Partial hydration. Some data was not hydrated.');
@@ -346,7 +348,7 @@ export const createPersistenceSession = <T extends IAnyModelType>(
 
       phase = 'onHydrate';
       statusStore.setStatus(isPartial ? 'partial' : 'hydrated');
-      await onHydrate?.(mstStore, { isPartial, persistedVersion });
+      await onHydrate?.(mstStore, { isPartial, persistedVersion, recoveredPaths });
     } catch (caught) {
       if (isCancelled?.()) {
         return;

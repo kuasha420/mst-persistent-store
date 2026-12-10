@@ -44,25 +44,25 @@ const [PersistentStoreProvider, usePersistentStore, control] = createPersistentS
 
 ## Key Options & Defaults
 
-| Option                | Default             | Notes                                                                              |
-| --------------------- | ------------------- | ---------------------------------------------------------------------------------- |
-| `storage`             | **required**        | `StorageOptions` (`getItem`, `setItem`, `removeItem`)                              |
-| `init`                | `{}` if valid       | Required unless `{}` satisfies `SnapshotIn<T>`                                     |
-| `disallowList`        | `undefined`         | Deep partial excluded from writes and restored on init/hydration                   |
-| `partialize`          | `undefined`         | `(snapshot: SnapshotOut<T>) => PartialDeep<SnapshotIn<T>>` applied before disallow |
-| `storageKey`          | `'persistentStore'` | Key used in storage                                                                |
-| `writeDelay`          | `1500`              | Debounce delay (ms) before writing snapshots                                       |
-| `logging`             | `isDev()`           | Diagnostic logging                                                                 |
-| `devtool`             | `isDev()`           | `mobx-devtools-mst` integration in development (optional peer dep)                 |
-| `partialHydration`    | `true`              | Surgically recover valid fields when stored data is partially invalid              |
-| `version`             | `undefined`         | Stores snapshots in `{ __mstPersistentStoreVersion: version, snapshot }` envelope  |
-| `migrate`             | `undefined`         | `(persistedSnapshot, persistedVersion) => unknown \| Promise<unknown>`             |
-| `onHydrate`           | `undefined`         | `(store, meta: { isPartial, persistedVersion? }) => void \| Promise<void>`         |
-| `onHydrationError`    | `undefined`         | `(error, context: { phase, storageKey, persistedVersion? }) => void`               |
-| `clearStorageOnError` | `false`             | Preserves stored data on error by default; set `true` to wipe on failure           |
-| `skipHydration`       | `false`             | Skip automatic mount hydration; call `control.rehydrate()` manually                |
-| `flushOnPageHide`     | `true`              | Flush pending debounced writes on `pagehide` and `visibilitychange` (`hidden`)     |
-| `syncTabs`            | `false`             | Listen to `window` `'storage'` events for `storageKey` and apply cross-tab updates |
+| Option                | Default             | Notes                                                                                      |
+| --------------------- | ------------------- | ------------------------------------------------------------------------------------------ |
+| `storage`             | **required**        | `StorageOptions` (`getItem`, `setItem`, `removeItem`)                                      |
+| `init`                | `{}` if valid       | Required unless `{}` satisfies `SnapshotIn<T>`                                             |
+| `disallowList`        | `undefined`         | Deep partial excluded from writes and restored on init/hydration                           |
+| `partialize`          | `undefined`         | `(snapshot: SnapshotOut<T>) => PartialDeep<SnapshotIn<T>>` applied before disallow         |
+| `storageKey`          | `'persistentStore'` | Key used in storage                                                                        |
+| `writeDelay`          | `1500`              | Debounce delay (ms) before writing snapshots                                               |
+| `logging`             | `isDev()`           | Diagnostic logging                                                                         |
+| `devtool`             | `isDev()`           | `mobx-devtools-mst` integration in development (optional peer dep)                         |
+| `partialHydration`    | `true`              | Surgically recover valid fields when stored data is partially invalid                      |
+| `version`             | `undefined`         | Stores snapshots in `{ __mstPersistentStoreVersion: version, snapshot }` envelope          |
+| `migrate`             | `undefined`         | `(persistedSnapshot, persistedVersion) => unknown \| Promise<unknown>`                     |
+| `onHydrate`           | `undefined`         | `(store, meta: { isPartial, persistedVersion?, recoveredPaths }) => void \| Promise<void>` |
+| `onHydrationError`    | `undefined`         | `(error, context: { phase, storageKey, persistedVersion? }) => void`                       |
+| `clearStorageOnError` | `false`             | Preserves stored data on error by default; set `true` to wipe on failure                   |
+| `skipHydration`       | `false`             | Skip automatic mount hydration; call `control.rehydrate()` manually                        |
+| `flushOnPageHide`     | `true`              | Flush pending debounced writes on `pagehide` and `visibilitychange` (`hidden`)             |
+| `syncTabs`            | `false`             | Listen to `window` `'storage'` events for `storageKey` and apply cross-tab updates         |
 
 ## Critical 2026 Pitfalls
 

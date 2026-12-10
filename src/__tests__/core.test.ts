@@ -251,6 +251,7 @@ describe('mst-persistent-store/core', () => {
     expect(onHydrate).toHaveBeenCalledWith(core.store, {
       isPartial: false,
       persistedVersion: 0,
+      recoveredPaths: [],
     });
 
     core.store.increment();
@@ -294,6 +295,7 @@ describe('mst-persistent-store/core', () => {
     expect(onHydrate).toHaveBeenCalledWith(core.store, {
       isPartial: true,
       persistedVersion: undefined,
+      recoveredPaths: ['/ephemeral'],
     });
 
     dispose();
