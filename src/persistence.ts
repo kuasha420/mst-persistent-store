@@ -160,7 +160,7 @@ export const createStoreInstance = <T extends IAnyModelType>(
   const baseInit = (init ?? {}) as Record<string, unknown>;
   const resolvedInit = disallowList
     ? deepObjectOverride(baseInit, disallowList as PartialDeep<Record<string, unknown>>)
-    : init;
+    : baseInit;
   return model.create(resolvedInit as SnapshotIn<T>);
 };
 

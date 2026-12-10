@@ -292,10 +292,11 @@ export const counterCore = createPersistentStoreCore(CounterStore, {
   storageKey: 'counter-core',
 });
 
-// Start hydration, devtools, and snapshot persistence
-const dispose = await counterCore.start();
+// Start hydration, devtools, and snapshot persistence (supports optional AbortSignal)
+const controller = new AbortController();
+const dispose = await counterCore.start({ signal: controller.signal });
 
-// Later on teardown:
+// Later on teardown (either call dispose() or counterCore.stop()):
 dispose();
 ```
 
@@ -316,4 +317,4 @@ onUnmounted(() => {
 });
 ```
 
-`createPersistentStoreCore(store, options)` returns `{ store, start, rehydrate, flush, clearStorage, getHydrationStatus, subscribeHydrationStatus, hydrationPromise }`.
+`createPersistentStoreCore(store, options)` returns `{ store, start, stop, rehydrate, flush, clearStorage, getHydrationStatus, subscribeHydrationStatus, hydrationPromise }`.

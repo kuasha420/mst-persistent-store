@@ -449,4 +449,107 @@ describe('mst-persistent-store/core', () => {
 
     dispose();
   });
+
+  it('cancels in-flight start() via core.stop() while getItem is pending and resolves hydrationPromise', async () => {
+    let resolveGetItem: ((value: unknown) => void) | null = null;
+    const storage: StorageOptions = {
+      getItem: vi.fn(
+        () =>
+          new Promise<unknown>((resolve) => {
+            resolveGetItem = resolve;
+          })
+      ),
+      setItem: vi.fn(async () => {}),
+      removeItem: vi.fn(async () => {}),
+    };
+
+    const core = createPersistentStoreCore(RootStore, {
+      storage,
+      storageKey: 'core-stop-inflight',
+      init: initialSnapshot,
+      writeDelay: 0,
+      devtool: false,
+      logging: false,
+    });
+
+    const startPromise = core.start();
+    expect(storage.getItem).toHaveBeenCalledTimes(1);
+
+    // Stop before getItem settles.
+    core.stop();
+    await expect(core.hydrationPromise).resolves.toBeUndefined();
+
+    // Settle getItem; cancelled startup must not hydrate, subscribe, or write.
+    resolveGetItem!({ count: 99, ephemeral: 'from-storage' });
+    const dispose = await startPromise;
+
+    expect(core.store.count).toBe(0);
+    core.store.setCount(123);
+    await core.flush();
+    expect(storage.setItem).not.toHaveBeenCalled();
+
+    dispose();
+  });
+
+  it('cancels in-flight start({ signal }) when AbortController aborts while getItem is pending', async () => {
+    let resolveGetItem: ((value: unknown) => void) | null = null;
+    const storage: StorageOptions = {
+      getItem: vi.fn(
+        () =>
+          new Promise<unknown>((resolve) => {
+            resolveGetItem = resolve;
+          })
+      ),
+      setItem: vi.fn(async () => {}),
+      removeItem: vi.fn(async () => {}),
+    };
+
+    const core = createPersistentStoreCore(RootStore, {
+      storage,
+      storageKey: 'core-abort-inflight',
+      init: initialSnapshot,
+      writeDelay: 0,
+      devtool: false,
+      logging: false,
+    });
+
+    const controller = new AbortController();
+    const startPromise = core.start({ signal: controller.signal });
+    expect(storage.getItem).toHaveBeenCalledTimes(1);
+
+    controller.abort();
+    await expect(core.hydrationPromise).resolves.toBeUndefined();
+
+    resolveGetItem!({ count: 55, ephemeral: 'from-storage' });
+    const dispose = await startPromise;
+
+    expect(core.store.count).toBe(0);
+    core.store.setCount(200);
+    await core.flush();
+    expect(storage.setItem).not.toHaveBeenCalled();
+
+    dispose();
+  });
+
+  it('passes {} instead of undefined to model.create() when init is omitted', () => {
+    const preProcessSpy = vi.fn((snapshot: Record<string, unknown>) => snapshot);
+    const OptionalModel = types
+      .model('OptionalModel', {
+        count: types.optional(types.number, 0),
+      })
+      .preProcessSnapshot((snapshot) => preProcessSpy(snapshot as Record<string, unknown>));
+
+    const { storage } = createMockStorage();
+    const core = createPersistentStoreCore(OptionalModel, {
+      storage,
+      storageKey: 'core-omit-init',
+      devtool: false,
+      logging: false,
+    });
+
+    expect(preProcessSpy).toHaveBeenCalled();
+    expect(preProcessSpy).toHaveBeenCalledWith({});
+    expect(preProcessSpy).not.toHaveBeenCalledWith(undefined);
+    expect(core.store.count).toBe(0);
+  });
 });

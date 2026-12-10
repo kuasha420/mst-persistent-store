@@ -59,7 +59,8 @@ Returns `readonly [PersistentStoreProvider, usePersistentStore, control]`.
 Framework-agnostic entry exported from `mst-persistent-store/core` with zero `react` imports. Accepts the same `CreatePersistentStoreOptions<T>` and returns a `PersistentStoreCore<T>` handle:
 
 - `store`: Eagerly created `Instance<T>`
-- `start()`: `() => Promise<() => void>` hydrates (unless `skipHydration`), enables devtools, subscribes to snapshot updates, and returns a `dispose` teardown function
+- `start(options?)`: `(options?: { signal?: AbortSignal }) => Promise<() => void>` hydrates (unless `skipHydration`), enables devtools, subscribes to snapshot updates, and returns a `dispose` teardown function
+- `stop()`: `() => void` cancels any in-flight `start()` setup and tears down active subscriptions
 - `rehydrate()`: `() => Promise<void>`
 - `flush()`: `() => Promise<void>`
 - `clearStorage()`: `() => Promise<void>`
