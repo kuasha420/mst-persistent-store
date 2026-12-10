@@ -1,0 +1,319 @@
+name: Release & Publish
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing git release tag to build and publish (defaults to HEAD tag)'
+        required: false
+        type: string
+
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref }}
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  verify:
+    name: Pre-Release Verification
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.resolve.outputs.tag }}
+      version: ${{ steps.resolve.outputs.version }}
+      dist_tag: ${{ steps.resolve.outputs.dist_tag }}
+      is_prerelease: ${{ steps.resolve.outputs.is_prerelease }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Resolve and validate release tag
+        id: resolve
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_TAG: ${{ github.event.inputs.tag }}
+        run: |
+          set -euo pipefail
+
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            if [ -n "$INPUT_TAG" ]; then
+              TAG="$INPUT_TAG"
+            else
+              TAG="$(git describe --tags --exact-match HEAD 2>/dev/null || true)"
+            fi
+          else
+            TAG="$REF_NAME"
+          fi
+
+          if [ -z "$TAG" ]; then
+            echo "::error::No release tag resolved. Provide the 'tag' input or trigger from a tag push."
+            exit 1
+          fi
+
+          SEMVER_RE='^v([0-9]+\.[0-9]+\.[0-9]+)(-((alpha|beta|rc|next|canary)[^+]*|[0-9A-Za-z.-]+))?$'
+          if [[ ! "$TAG" =~ $SEMVER_RE ]]; then
+            echo "::error::Tag '$TAG' does not match SemVer release format vX.Y.Z[-prerelease]."
+            exit 1
+          fi
+
+          if ! git rev-parse --verify --quiet "refs/tags/$TAG" >/dev/null; then
+            echo "::error::Tag 'refs/tags/$TAG' does not exist in repository."
+            exit 1
+          fi
+
+          git checkout --detach "refs/tags/$TAG"
+
+          VERSION="${TAG#v}"
+          PKG_VERSION="$(node -p "require('./package.json').version")"
+          if [ "$PKG_VERSION" != "$VERSION" ]; then
+            echo "::error::package.json version ($PKG_VERSION) does not match tag version ($VERSION)."
+            exit 1
+          fi
+
+          PRERELEASE="${BASH_REMATCH[3]:-}"
+          if [ -n "$PRERELEASE" ]; then
+            IS_PRERELEASE="true"
+            CHANNEL="${BASH_REMATCH[4]:-next}"
+            DIST_TAG="$CHANNEL"
+          else
+            IS_PRERELEASE="false"
+            DIST_TAG="latest"
+          fi
+
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "dist_tag=$DIST_TAG" >> "$GITHUB_OUTPUT"
+          echo "is_prerelease=$IS_PRERELEASE" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'yarn'
+
+      - name: Install dependencies
+        run: yarn install --frozen-lockfile
+
+      - name: Check formatting
+        run: yarn format:check
+
+      - name: Run ESLint
+        run: yarn lint
+
+      - name: Run TypeScript Compiler (TSC)
+        run: yarn type-check
+
+      - name: Run Tests
+        run: yarn test
+
+      - name: Build package
+        run: yarn prepare
+
+      - name: Verify build and tarball invariants
+        env:
+          VERSION: ${{ steps.resolve.outputs.version }}
+        run: |
+          set -euo pipefail
+
+          FIRST_LINE="$(head -n 1 dist/module/index.js | tr -d '\r')"
+          if [ "$FIRST_LINE" != "'use client';" ]; then
+            echo "::error::Expected line 1 of dist/module/index.js to be \"'use client';\", got: $FIRST_LINE"
+            exit 1
+          fi
+
+          if grep -nE "from ['\"]react['\"]|require\(['\"]react['\"]\)" dist/typescript/core.d.ts dist/typescript/types.d.ts; then
+            echo "::error::React type reference leaked into core.d.ts or types.d.ts."
+            exit 1
+          fi
+
+          node -e '
+            const { execFileSync } = require("node:child_process");
+            const out = execFileSync("npm", ["pack", "--dry-run", "--json"], { encoding: "utf8" });
+            const [pack] = JSON.parse(out);
+            const expectedVersion = process.env.VERSION;
+            if (pack.name !== "mst-persistent-store") {
+              throw new Error(`Unexpected package name: ${pack.name}`);
+            }
+            if (pack.version !== expectedVersion) {
+              throw new Error(`Unexpected package version: ${pack.version} !== ${expectedVersion}`);
+            }
+            const forbidden = /^(docs|skills|e2e|website)\/|__tests__\/|\.test\.|mobx-devtools-mst\.d\.ts/;
+            const bad = pack.files.map((f) => f.path).filter((p) => forbidden.test(p));
+            if (bad.length > 0) {
+              throw new Error(`Forbidden files in npm tarball: ${bad.join(", ")}`);
+            }
+            console.log(`Verified tarball: ${pack.name}@${pack.version} (${pack.files.length} files)`);
+          '
+
+  publish-npm:
+    name: Publish to npm (OIDC)
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: production
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - name: Checkout tag
+        uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ needs.verify.outputs.tag }}
+
+      - name: Setup Node (no static registry token)
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'yarn'
+
+      - name: Clear static npm tokens and verify npm >= 11.5.1
+        run: |
+          set -euo pipefail
+          npm config delete //registry.npmjs.org/:_authToken || true
+          rm -f ~/.npmrc /home/runner/work/_temp/.npmrc || true
+          node -e '
+            const { execFileSync } = require("node:child_process");
+            const v = execFileSync("npm", ["-v"], { encoding: "utf8" }).trim();
+            const [maj, min, pat] = v.split(".").map(Number);
+            const ok = maj > 11 || (maj === 11 && (min > 5 || (min === 5 && pat >= 1)));
+            if (!ok) {
+              throw new Error(`npm >= 11.5.1 required for OIDC Trusted Publishing, found ${v}`);
+            }
+            console.log(`Using npm ${v}`);
+          '
+
+      - name: Install dependencies and verify build
+        run: |
+          set -euo pipefail
+          yarn install --frozen-lockfile
+          FIRST_LINE="$(head -n 1 dist/module/index.js | tr -d '\r')"
+          if [ "$FIRST_LINE" != "'use client';" ]; then
+            echo "::error::Expected line 1 of dist/module/index.js to be \"'use client';\", got: $FIRST_LINE"
+            exit 1
+          fi
+
+      - name: Publish to npm with provenance
+        env:
+          DIST_TAG: ${{ needs.verify.outputs.dist_tag }}
+        run: npm publish --provenance --access public --tag "$DIST_TAG"
+
+  publish-gpr:
+    name: Publish to GitHub Packages
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout tag
+        uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ needs.verify.outputs.tag }}
+
+      - name: Setup Node for GitHub Packages
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+          registry-url: 'https://npm.pkg.github.com'
+          scope: '@kuasha420'
+          cache: 'yarn'
+
+      - name: Install dependencies and verify build
+        run: |
+          set -euo pipefail
+          yarn install --frozen-lockfile
+          FIRST_LINE="$(head -n 1 dist/module/index.js | tr -d '\r')"
+          if [ "$FIRST_LINE" != "'use client';" ]; then
+            echo "::error::Expected line 1 of dist/module/index.js to be \"'use client';\", got: $FIRST_LINE"
+            exit 1
+          fi
+
+      - name: Scope package for GitHub Packages
+        run: |
+          set -euo pipefail
+          npm pkg set name="@kuasha420/mst-persistent-store"
+          npm pkg set publishConfig.registry="https://npm.pkg.github.com/"
+          npm pkg delete publishConfig.access publishConfig.provenance || true
+
+      - name: Publish to GitHub Packages
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DIST_TAG: ${{ needs.verify.outputs.dist_tag }}
+        run: npm publish --no-provenance --tag "$DIST_TAG"
+
+  github-release:
+    name: Sync GitHub Release Assets
+    needs: [verify, publish-npm, publish-gpr]
+    if: ${{ !cancelled() && needs.verify.result == 'success' && (needs.publish-npm.result == 'success' || needs.publish-gpr.result == 'success') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout tag
+        uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ needs.verify.outputs.tag }}
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'yarn'
+
+      - name: Install dependencies and pack tarball
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          set -euo pipefail
+          yarn install --frozen-lockfile
+          FIRST_LINE="$(head -n 1 dist/module/index.js | tr -d '\r')"
+          if [ "$FIRST_LINE" != "'use client';" ]; then
+            echo "::error::Expected line 1 of dist/module/index.js to be \"'use client';\", got: $FIRST_LINE"
+            exit 1
+          fi
+          npm pack
+          TARBALL="mst-persistent-store-${VERSION}.tgz"
+          if [ ! -f "$TARBALL" ]; then
+            echo "::error::Expected tarball $TARBALL was not created."
+            exit 1
+          fi
+          sha256sum "$TARBALL" > "${TARBALL}.sha256"
+
+      - name: Sync GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.verify.outputs.tag }}
+          VERSION: ${{ needs.verify.outputs.version }}
+          IS_PRERELEASE: ${{ needs.verify.outputs.is_prerelease }}
+        run: |
+          set -euo pipefail
+          TARBALL="mst-persistent-store-${VERSION}.tgz"
+          CHECKSUM="${TARBALL}.sha256"
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$TARBALL" "$CHECKSUM" --clobber
+          else
+            ARGS=(
+              "$TAG"
+              "$TARBALL"
+              "$CHECKSUM"
+              --title "$TAG"
+              --generate-notes
+            )
+            if [ "$IS_PRERELEASE" = "true" ]; then
+              ARGS+=(--prerelease)
+            fi
+            gh release create "${ARGS[@]}"
+          fi

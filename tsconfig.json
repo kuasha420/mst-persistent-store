@@ -19,5 +19,6 @@
     "declarationMap": false,
     "noEmit": true
   },
+  "include": ["src"],
   "exclude": ["node_modules", "dist", "eslint.config.js", "vitest.config.ts"]
 }
