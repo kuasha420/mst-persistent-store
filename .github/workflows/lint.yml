@@ -7,7 +7,9 @@ on:
     paths:
       - '.github/workflows/lint.yml'
       - '**.js'
+      - '**.mjs'
       - '**.json'
+      - '**.md'
       - '**.ts'
       - '**.tsx'
   pull_request:
@@ -16,7 +18,9 @@ on:
     paths:
       - '.github/workflows/lint.yml'
       - '**.js'
+      - '**.mjs'
       - '**.json'
+      - '**.md'
       - '**.ts'
       - '**.tsx'
     types:
@@ -34,19 +38,26 @@ jobs:
     timeout-minutes: 10
     strategy:
       matrix:
-        react-version: ['18.3.1', '19.2.4']
+        react-version: ['18.3.1', '19.3.1']
+        mst-combo:
+          - mst: '7.4.0'
+            mobx: '6.13.3'
+          - mst: '9.0.4'
+            mobx: '7.1.8'
     steps:
       - name: Checkout
-        uses: actions/checkout@v3
+        uses: actions/checkout@v4
       - name: Setup Node
-        uses: actions/setup-node@v3
+        uses: actions/setup-node@v4
         with:
           node-version-file: '.nvmrc'
           cache: 'yarn'
       - name: Install dependencies
-        run: yarn
-      - name: Use React ${{ matrix.react-version }}
-        run: yarn add --no-lockfile --ignore-scripts --dev react@${{ matrix.react-version }} react-dom@${{ matrix.react-version }}
+        run: yarn install --frozen-lockfile
+      - name: Check formatting
+        run: yarn format:check
+      - name: Use React ${{ matrix.react-version }} and MST ${{ matrix.mst-combo.mst }}
+        run: yarn add --no-lockfile --ignore-scripts --dev react@${{ matrix.react-version }} react-dom@${{ matrix.react-version }} mobx-state-tree@${{ matrix.mst-combo.mst }} mobx@${{ matrix.mst-combo.mobx }}
       - name: Run ESLint
         run: yarn lint
       - name: Run TypeScript Compiler (TSC)

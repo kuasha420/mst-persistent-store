@@ -1,180 +1,170 @@
-import { IAnyModelType, Instance, onSnapshot, SnapshotIn } from 'mobx-state-tree';
-import { createContext, type PropsWithChildren, useContext, useEffect } from 'react';
-import hydrateStore from './hydration/hydrate-store';
-import { PartialDeep } from './types/partial-deep';
-import createLogger from './utils/create-logger';
-import { debounce } from './utils/debounce';
-import deepObjectOverride from './utils/deep-object-override';
-import isDev from './utils/is-dev';
+'use client';
 
-export interface StorageOptions {
-  setItem: (key: string, value: unknown) => Promise<void> | void;
-  getItem: (key: string) => Promise<unknown | null> | unknown | null;
-  removeItem: (key: string) => Promise<void> | void;
-}
+import type { IAnyModelType, Instance } from 'mobx-state-tree';
+import { createContext, useContext, useEffect, useState, useSyncExternalStore } from 'react';
+import {
+  createHydrationStatusStore,
+  createPersistenceSession,
+  createStoreInstance,
+  resolvePersistenceConfig,
+} from './persistence';
+import type { PersistentStoreControl, PersistentStoreProviderProps } from './react-types';
+import type { CreatePersistentStoreOptions, HydrationStatusSnapshot } from './types';
 
-export interface PersistentStoreOptions<T extends IAnyModelType = IAnyModelType> {
-  /**
-   * the key to use as the localforage key. default is 'persistentStore'.
-   * must be changed when using multiple stores in the same app to avoid
-   * overriding data.
-   */
-  storageKey: string;
-  /**
-   * On Repeated Store Update, it's advisable to wait a certain time before
-   * updating the persistent storage with new snapshot. This value controls
-   * the debounce delay. default is 1500 (ms)
-   */
-  writeDelay: number;
-  /**
-   * Whether to enable logging. By default, logging is enabled in
-   * development mode only.
-   */
-  logging: boolean;
-  /**
-   * Whether to integrate with mobx-devtool. By default, it is
-   * enabled on development mode only.
-   */
-  devtool: boolean;
-  /**
-   * Callback function after the store is hydrated.
-   * takes the store instance as parameter.
-   */
-  onHydrate?: (store: Instance<T>) => void;
-}
+export { createJsonStorage, createWebStorage, StorageParseError } from './storage/json-storage';
+export type { JsonStorageOptions, RawStringStorage, StorageOptions } from './storage/json-storage';
+export type { PartialDeep } from './types/partial-deep';
+export type { PersistentStoreControl, PersistentStoreProviderProps } from './react-types';
+export type {
+  CreatePersistentStoreOptions,
+  HydrationErrorContext,
+  HydrationMeta,
+  HydrationStatus,
+  HydrationStatusSnapshot,
+} from './types';
 
-const isDevelopmentMode = isDev();
-
-const defaultOptions: PersistentStoreOptions = {
-  storageKey: 'persistentStore',
-  writeDelay: 1500,
-  logging: isDevelopmentMode,
-  devtool: isDevelopmentMode,
-};
-
-const createPersistentStore = <T extends IAnyModelType>(
-  /**
-   * The MST Root Store Model
-   */
+/**
+ * Create a persistent MobX-State-Tree store provider, consumer hook, and control handle.
+ *
+ * @param store - The MST root model type.
+ * @param options - Storage, initial snapshot, migration, and lifecycle configuration.
+ * @returns Tuple `[PersistentStoreProvider, usePersistentStore, control]`.
+ */
+export function createPersistentStore<T extends IAnyModelType>(
   store: T,
-  /**
-   * Storage Provider. To use default storage provider, import `defaultStorage` from `mst-persistent-store/storage` and
-   * pass it here. The default storage uses `@react-native-async-storage/async-storage` for react-native and `localforage`
-   * for web.
-   *
-   * You can use unknown storage provider that mplements the same API. ie. `setItem`, `getItem`, `removeItem`.
-   *
-   * Note that both `setItem` and `getItem` must handle the serialization and deserialization of data as done by
-   * localforage. ie. `setItem` must stringify the data before storing and `getItem` must parse the data before returning.
-   *
-   * @example
-   *
-   * ```ts
-   * import createPersistentStore from 'mst-persistent-store';
-   * import defaultStorage from 'mst-persistent-store/dist/storage';
-   *
-   * const [PersistentStoreProvider, usePersistentStore] = createPersistentStore(
-   *  RootStore,
-   * init,
-   * defaultStorage
-   * );
-   * ```
-   */
-  storage: StorageOptions,
-  /** Initial Store Value */
-  init: SnapshotIn<T>,
-  /** Part of the store that will not be persisted. */
-  disallowList?: PartialDeep<SnapshotIn<T>>,
-  /** Various options to change store behavior. */
-  options?: Partial<PersistentStoreOptions<T>>
-) => {
-  const { storageKey, writeDelay, devtool, logging, onHydrate } = options
-    ? { ...defaultOptions, ...options }
-    : defaultOptions;
-  const initStore = disallowList ? deepObjectOverride(init, disallowList) : init;
+  options: CreatePersistentStoreOptions<T>
+) {
+  const config = resolvePersistenceConfig(options);
 
-  const logger = createLogger(logging);
-
-  // Store Contest and Value
   const PersistentStoreContext = createContext<Instance<T> | null>(null);
-  const mstStore: Instance<T> = store.create(initStore);
+  const singletonStore = createStoreInstance(store, options.init, options.disallowList);
+  const singletonStatusStore = createHydrationStatusStore();
+  const singletonSession = createPersistenceSession(
+    store,
+    singletonStore,
+    config,
+    singletonStatusStore
+  );
 
-  const PersistentStoreProvider = ({ children }: PropsWithChildren<object>) => {
+  let resolveInitialHydration: (() => void) | null = null;
+  const initialHydrationPromise = config.skipHydration
+    ? Promise.resolve()
+    : new Promise<void>((resolve) => {
+        resolveInitialHydration = resolve;
+      });
+
+  const useHydrationStatus = (): HydrationStatusSnapshot =>
+    useSyncExternalStore(
+      singletonStatusStore.subscribe,
+      singletonStatusStore.getSnapshot,
+      singletonStatusStore.getSnapshot
+    );
+
+  const rehydrate = (): Promise<void> => {
+    const promise = singletonSession.hydrate().finally(() => {
+      resolveInitialHydration?.();
+      resolveInitialHydration = null;
+    });
+    control.hydrationPromise = promise;
+    return promise;
+  };
+
+  const control: PersistentStoreControl<T> = {
+    store: singletonStore,
+    useHydrationStatus,
+    hydrationPromise: initialHydrationPromise,
+    rehydrate,
+    clearStorage: singletonSession.clearStorage,
+    flush: singletonSession.flush,
+  };
+
+  /**
+   * React Context provider that hydrates the MST store from storage and persists updates.
+   */
+  const PersistentStoreProvider = ({
+    children,
+    fallback,
+    initialSnapshot,
+  }: PersistentStoreProviderProps<T>) => {
+    const [isolatedBundle] = useState(() => {
+      if (initialSnapshot === undefined) {
+        return null;
+      }
+      const isolatedStore = createStoreInstance(store, initialSnapshot, options.disallowList);
+      const isolatedStatusStore = createHydrationStatusStore();
+      const isolatedSession = createPersistenceSession(
+        store,
+        isolatedStore,
+        config,
+        isolatedStatusStore
+      );
+      return {
+        store: isolatedStore,
+        statusStore: isolatedStatusStore,
+        session: isolatedSession,
+      };
+    });
+
+    const activeStore = isolatedBundle ? isolatedBundle.store : singletonStore;
+    const activeStatusStore = isolatedBundle ? isolatedBundle.statusStore : singletonStatusStore;
+    const activeSession = isolatedBundle ? isolatedBundle.session : singletonSession;
+    const isSingleton = isolatedBundle === null;
+
+    const hydrationStatus = useSyncExternalStore(
+      activeStatusStore.subscribe,
+      activeStatusStore.getSnapshot,
+      activeStatusStore.getSnapshot
+    );
+
     useEffect(() => {
       let disposed = false;
-      let disposeSnapshotListener: (() => void) | undefined;
+      let disposeSubscription: (() => void) | undefined;
+      const isCancelled = () => disposed;
 
-      const hydrateAndSubscribe = async () => {
-        const data = await storage.getItem(storageKey) as SnapshotIn<T>;
-
-        if (data && !disposed) {
-          try {
-            logger('Hydrating Store from Storage');
-            const fullHydration = hydrateStore(
-              store,
-              mstStore,
-              deepObjectOverride(data, disallowList)
-            );
-            if (fullHydration) {
-              logger('Successfully hydrated store from storage');
-            } else {
-              logger('WARNING! Partial hydration. Some data was not hydrated.');
-            }
-          } catch (error) {
-            logger('Failed to fully or partially hydrate store. Throwing away data from storage.');
-            logger('Check the error for more details.');
-            console.error(error);
-            await storage.removeItem(storageKey);
+      const setup = async () => {
+        if (!config.skipHydration) {
+          await activeSession.hydrate(isCancelled);
+          if (isCancelled()) {
+            return;
           }
         }
 
-        if (!disposed) {
-          onHydrate?.(mstStore);
-        }
-
-        if (devtool && !disposed) {
-          try {
-            logger('Dev env detected, trying to enable mobx-devtools-mst');
-            const { default: makeInspectable } = await import('mobx-devtools-mst');
-            if (!disposed) {
-              makeInspectable(mstStore);
-            }
-          } catch (error) {
-            console.error(error);
-          }
-        }
-
-        if (disposed) {
+        await activeSession.enableDevtool(isCancelled);
+        if (isCancelled()) {
           return;
         }
 
-        const saveSnapshot = debounce((snapshot) => {
-          logger('Saving Snapshot to Storage');
+        disposeSubscription = activeSession.subscribe();
 
-          storage.setItem(storageKey, snapshot);
-        }, writeDelay);
-
-        disposeSnapshotListener = onSnapshot(mstStore, (snapshot) => {
-          logger('New Snapshot Available');
-          saveSnapshot(snapshot);
-        });
+        if (!config.skipHydration && isSingleton) {
+          resolveInitialHydration?.();
+          resolveInitialHydration = null;
+        }
       };
 
-      void hydrateAndSubscribe();
+      void setup();
 
       return () => {
         disposed = true;
-        logger('PersistentStoreProvider is getting unmounted.');
-        disposeSnapshotListener?.();
+        disposeSubscription?.();
       };
-    }, []);
+    }, [activeSession, isSingleton]);
+
+    const shouldShowFallback =
+      fallback !== undefined &&
+      (hydrationStatus.status === 'idle' || hydrationStatus.status === 'hydrating');
 
     return (
-      <PersistentStoreContext.Provider value={mstStore}>{children}</PersistentStoreContext.Provider>
+      <PersistentStoreContext.Provider value={activeStore}>
+        {shouldShowFallback ? fallback : children}
+      </PersistentStoreContext.Provider>
     );
   };
 
-  const usePersistentStore = () => {
+  /**
+   * Access the MST store instance provided by the nearest `PersistentStoreProvider`.
+   */
+  const usePersistentStore = (): Instance<T> => {
     const persistentStore = useContext(PersistentStoreContext);
     if (!persistentStore) {
       throw new Error('usePersistentStore must be used within a PersistentStoreProvider.');
@@ -182,7 +172,7 @@ const createPersistentStore = <T extends IAnyModelType>(
     return persistentStore;
   };
 
-  return [PersistentStoreProvider, usePersistentStore] as const;
-};
+  return [PersistentStoreProvider, usePersistentStore, control] as const;
+}
 
 export default createPersistentStore;

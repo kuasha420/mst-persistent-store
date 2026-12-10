@@ -1,12 +1,18 @@
-const isDev = () => {
+declare const __DEV__: boolean | undefined;
+declare const process: { env: { NODE_ENV?: string } };
+
+const isDev = (): boolean => {
   try {
-    if (typeof process !== 'undefined' && process.env && process.env.NODE_ENV) {
-      return process.env.NODE_ENV === 'development';
-    } else if (typeof import.meta.env !== 'undefined' && import.meta.env.MODE) {
-      return import.meta.env.MODE === 'development';
-    } else {
-      return false;
+    if (typeof __DEV__ === 'boolean') {
+      return __DEV__;
     }
+
+    const nodeEnv = process.env.NODE_ENV;
+    if (typeof nodeEnv === 'string' && nodeEnv.length > 0) {
+      return nodeEnv === 'development';
+    }
+
+    return false;
   } catch {
     return false;
   }
