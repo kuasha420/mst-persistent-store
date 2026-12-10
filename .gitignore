@@ -13,3 +13,7 @@ yarn-error.log
 dist/
 .yalc/
 yalc.lock
+
+# Website
+website/node_modules/
+website/dist/

@@ -1,0 +1,139 @@
+name: Website
+
+on:
+  push:
+    branches:
+      - develop
+    paths:
+      - 'website/**'
+      - '.github/workflows/website.yml'
+  pull_request:
+    branches:
+      - develop
+    paths:
+      - 'website/**'
+      - '.github/workflows/website.yml'
+    types:
+      - opened
+      - reopened
+      - synchronize
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: pages-${{ github.event_name == 'pull_request' && github.ref || 'develop' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'npm'
+          cache-dependency-path: 'website/package-lock.json'
+
+      - name: Install website dependencies
+        run: npm --prefix website ci
+
+      - name: Verify installed mst-persistent-store version
+        run: |
+          set -euo pipefail
+          PKG_VER="$(node -p "require('./website/node_modules/mst-persistent-store/package.json').version")"
+          echo "Installed mst-persistent-store@$PKG_VER"
+          if [[ ! "$PKG_VER" =~ ^4\. ]]; then
+            echo "::error::Expected mst-persistent-store 4.x, found $PKG_VER"
+            exit 1
+          fi
+
+      - name: Type-check website
+        run: npm --prefix website run type-check
+
+      - name: Build website
+        run: npm --prefix website run build
+
+      - name: Verify built website assets
+        run: |
+          set -euo pipefail
+          node -e '
+            const fs = require("node:fs");
+            const path = require("node:path");
+
+            const required = [
+              "website/dist/index.html",
+              "website/dist/assets/hero-scene.png",
+              "website/dist/assets/hero-near.png",
+              "website/dist/assets/chapter-hydration.png",
+              "website/dist/assets/chapter-finale.png",
+            ];
+            for (const file of required) {
+              if (!fs.existsSync(file)) {
+                throw new Error(`Missing built website asset: ${file}`);
+              }
+            }
+
+            const badPattern = /["\x27]\/assets\//;
+            const indexHtml = fs.readFileSync("website/dist/index.html", "utf8");
+            if (badPattern.test(indexHtml)) {
+              throw new Error("website/dist/index.html contains non-relative /assets/ URL");
+            }
+
+            const assetsDir = "website/dist/assets";
+            const jsFiles = fs.readdirSync(assetsDir).filter((f) => f.endsWith(".js"));
+            for (const jsFile of jsFiles) {
+              const content = fs.readFileSync(path.join(assetsDir, jsFile), "utf8");
+              if (badPattern.test(content)) {
+                throw new Error(`${path.join(assetsDir, jsFile)} contains non-relative /assets/ URL`);
+              }
+            }
+            console.log(`Verified website/dist/index.html, 4 PNGs, and ${jsFiles.length} JS bundle(s)`);
+          '
+
+      - name: Upload built website artifact
+        if: ${{ github.event_name != 'pull_request' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: website-dist
+          path: 'website/dist'
+          retention-days: 1
+
+  deploy:
+    needs: build
+    if: ${{ github.event_name != 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Download built website artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: website-dist
+          path: website/dist
+
+      - name: Configure GitHub Pages
+        id: pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload GitHub Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: 'website/dist'
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
