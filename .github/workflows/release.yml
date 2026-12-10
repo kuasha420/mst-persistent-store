@@ -155,7 +155,7 @@ jobs:
               }
             }
 
-            const out = execFileSync("npm", ["pack", "--dry-run", "--json"], { encoding: "utf8" });
+            const out = execFileSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts"], { encoding: "utf8" });
             const [pack] = JSON.parse(out);
             const expectedVersion = process.env.VERSION;
             if (pack.name !== "mst-persistent-store") {
@@ -223,7 +223,7 @@ jobs:
       - name: Publish to npm with provenance
         env:
           DIST_TAG: ${{ needs.verify.outputs.dist_tag }}
-        run: npm publish --provenance --access public --tag "$DIST_TAG"
+        run: npm publish --ignore-scripts --provenance --access public --tag "$DIST_TAG"
 
   publish-gpr:
     name: Publish to GitHub Packages
@@ -269,7 +269,7 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           DIST_TAG: ${{ needs.verify.outputs.dist_tag }}
-        run: npm publish --no-provenance --tag "$DIST_TAG"
+        run: npm publish --ignore-scripts --no-provenance --tag "$DIST_TAG"
 
   github-release:
     name: Sync GitHub Release Assets
@@ -303,7 +303,7 @@ jobs:
             echo "::error::Expected line 1 of dist/module/index.js to be \"'use client';\", got: $FIRST_LINE"
             exit 1
           fi
-          npm pack
+          npm pack --ignore-scripts
           TARBALL="mst-persistent-store-${VERSION}.tgz"
           if [ ! -f "$TARBALL" ]; then
             echo "::error::Expected tarball $TARBALL was not created."
