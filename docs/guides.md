@@ -318,3 +318,19 @@ onUnmounted(() => {
 ```
 
 `createPersistentStoreCore(store, options)` returns `{ store, start, stop, rehydrate, flush, clearStorage, getHydrationStatus, subscribeHydrationStatus, hydrationPromise }`.
+
+---
+
+## Registry Mirrors & Provenance
+
+- **npm provenance**: Official releases of `mst-persistent-store` on npm are published via GitHub Actions **OIDC Trusted Publishing** with Sigstore provenance attestations. Verify locally with `npm audit signatures`.
+- **GitHub Packages mirror**: Every release is also mirrored to GitHub Packages as `@kuasha420/mst-persistent-store`. GitHub Packages requires a token with `read:packages` scope even for public packages. Configure `.npmrc`:
+
+  ```ini
+  @kuasha420:registry=https://npm.pkg.github.com/
+  //npm.pkg.github.com/:_authToken=${GITHUB_TOKEN}
+  ```
+
+  ```bash
+  yarn add @kuasha420/mst-persistent-store
+  ```

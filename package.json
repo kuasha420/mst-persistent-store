@@ -15,7 +15,13 @@
     "LICENSE",
     "README.md"
   ],
-  "repository": "https://github.com/kuasha420/mst-persistent-store",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kuasha420/mst-persistent-store.git"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "keywords": [
     "mst-persist",
     "mobx-state-tree-hook",

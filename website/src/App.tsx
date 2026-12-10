@@ -194,7 +194,11 @@ export const App = observer(function App() {
 
       <main id="top">
         <section className="hero parallax-scene" aria-labelledby="hero-title">
-          <img className="hero-scene-img" src="/assets/hero-scene.png" alt="" />
+          <img
+            className="hero-scene-img"
+            src={`${import.meta.env.BASE_URL}assets/hero-scene.png`}
+            alt=""
+          />
           <div className="hero-scrim" aria-hidden="true" />
 
           <HeroCanvasBridge
@@ -209,7 +213,11 @@ export const App = observer(function App() {
             }}
           />
 
-          <img className="hero-near-layer" src="/assets/hero-near.png" alt="" />
+          <img
+            className="hero-near-layer"
+            src={`${import.meta.env.BASE_URL}assets/hero-near.png`}
+            alt=""
+          />
 
           <div className="hero-stage">
             <div className="hero-sky-band">
@@ -291,7 +299,7 @@ export const App = observer(function App() {
           <img
             className="parallax-layer chapter-backdrop-img"
             data-depth="back"
-            src="/assets/chapter-hydration.png"
+            src={`${import.meta.env.BASE_URL}assets/chapter-hydration.png`}
             alt=""
           />
           <div className="chapter-backdrop-scrim" aria-hidden="true" />
@@ -372,7 +380,7 @@ export const App = observer(function App() {
           <img
             className="parallax-layer chapter-backdrop-img"
             data-depth="back"
-            src="/assets/chapter-finale.png"
+            src={`${import.meta.env.BASE_URL}assets/chapter-finale.png`}
             alt=""
           />
           <div className="chapter-backdrop-scrim chapter-backdrop-scrim--finale" aria-hidden="true" />
